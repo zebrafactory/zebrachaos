@@ -393,6 +393,51 @@ impl Tree {
     }
 }
 
+pub trait EncodeDecode {
+    const KIND: Kind;
+
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError>;
+
+    fn decode_inner(obj: &Object) -> Result<Self, TreeError>
+    where
+        Self: Sized;
+
+    fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, TreeError> {
+        let mut obj = MutObject::new(Self::KIND, buf);
+        self.encode_inner(&mut obj)?;
+        Ok(obj.finalize().unwrap())
+    }
+
+    fn decode(obj: &Object) -> Result<Self, TreeError>
+    where
+        Self: Sized,
+    {
+        match obj.header().check_kind(Self::KIND) {
+            Ok(_) => Self::decode_inner(obj),
+            Err(obj_err) => Err(obj_err.into()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Commit {
+    previous_commit: Option<Hash>,
+    tree_hash: Hash,
+    msg: String,
+}
+
+impl EncodeDecode for Commit {
+    const KIND: Kind = Kind::Commit;
+
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError> {
+        Ok(())
+    }
+
+    fn decode_inner(obj: &Object) -> Result<Self, TreeError> {
+        Err(TreeError::NameLenBounds(0))
+    }
+}
+
 /// Save/restore a directory tree to/from a filesystem.
 #[derive(Debug)]
 pub struct Repository {
