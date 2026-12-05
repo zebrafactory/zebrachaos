@@ -274,37 +274,28 @@ impl MegaData {
     pub fn push(&mut self, hash: Hash) {
         self.leaves.push(hash);
     }
+}
 
-    pub fn serialize_into(&self, obj: &mut MutObject) -> Result<(), TreeError> {
+impl EncodeDecode for MegaData {
+    const KIND: Kind = Kind::MegaData;
+
+    fn encode_inner(&self, mut_obj: &mut MutObject) -> Result<(), TreeError> {
         if self.leaves.is_empty() {
             Err(TreeError::EmptyTree)
         } else {
             for hash in &self.leaves {
-                obj.try_extend_from_slice(hash.as_bytes()).unwrap();
+                mut_obj.try_extend_from_slice(hash.as_bytes()).unwrap();
             }
             Ok(())
         }
     }
 
-    pub fn finalize_into<'a>(self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, TreeError> {
-        let mut obj = MutObject::new(Kind::MegaData, buf);
-        self.serialize_into(&mut obj)?;
-        Ok(obj.finalize().unwrap())
-    }
-
-    pub fn deserialize_from(obj: &Object) -> Result<Self, TreeError> {
-        match obj.header().check_kind(Kind::MegaData) {
-            Ok(_) => {
-                let mut big_data = Self::new();
-                let mut reader = ObjectReader::new(obj);
-                while !reader.is_empty() {
-                    big_data.push(decode_hash(&mut reader)?);
-                }
-                reader.finish()?;
-                Ok(big_data)
-            }
-            Err(obj_err) => Err(obj_err.into()),
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
+        let mut big_data = Self::new();
+        while !reader.is_empty() {
+            big_data.push(decode_hash(reader)?);
         }
+        Ok(big_data)
     }
 }
 
@@ -313,13 +304,13 @@ impl MegaData {
 /// # Examples
 ///
 /// ```
-/// use zf_zebrachaos::{Item, Kind, Tree};
+/// use zf_zebrachaos::{EncodeDecode, Item, Kind, Tree};
 ///
 /// let mut tree = Tree::new();
 /// tree.insert(String::from("README.md"), Item::EmptyFile).unwrap();
 /// tree.insert(String::from("tests"), Item::EmptyTree).unwrap();
 /// let mut buf = Vec::new();
-/// let header = tree.finalize_into(&mut buf).unwrap().into_header();
+/// let header = tree.encode(&mut buf).unwrap().into_header();
 /// assert_eq!(header.try_kind().unwrap(), Kind::Tree);
 /// ```
 pub struct Tree {
@@ -354,8 +345,12 @@ impl Tree {
             Ok(())
         }
     }
+}
 
-    pub fn serialize_into(&self, obj: &mut MutObject) -> Result<(), TreeError> {
+impl EncodeDecode for Tree {
+    const KIND: Kind = Kind::Tree;
+
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError> {
         if self.map.is_empty() {
             Err(TreeError::EmptyTree)
         } else {
@@ -369,27 +364,14 @@ impl Tree {
         }
     }
 
-    pub fn finalize_into<'a>(self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, TreeError> {
-        let mut obj = MutObject::new(Kind::Tree, buf);
-        self.serialize_into(&mut obj)?;
-        Ok(obj.finalize().unwrap())
-    }
-
-    pub fn deserialize_from(obj: &Object) -> Result<Self, TreeError> {
-        match obj.header().check_kind(Kind::Tree) {
-            Ok(_) => {
-                let mut directory = Tree::new();
-                let mut reader = ObjectReader::new(obj);
-                while !reader.is_empty() {
-                    let name = decode_name(&mut reader)?;
-                    let item = decode_item(&mut reader)?;
-                    directory.insert(name, item)?;
-                }
-                reader.finish()?;
-                Ok(directory)
-            }
-            Err(obj_err) => Err(obj_err.into()),
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
+        let mut directory = Tree::new();
+        while !reader.is_empty() {
+            let name = decode_name(reader)?;
+            let item = decode_item(reader)?;
+            directory.insert(name, item)?;
         }
+        Ok(directory)
     }
 }
 
@@ -398,7 +380,7 @@ pub trait EncodeDecode {
 
     fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError>;
 
-    fn decode_inner(obj: &Object) -> Result<Self, TreeError>
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError>
     where
         Self: Sized;
 
@@ -413,7 +395,10 @@ pub trait EncodeDecode {
         Self: Sized,
     {
         match obj.header().check_kind(Self::KIND) {
-            Ok(_) => Self::decode_inner(obj),
+            Ok(_) => {
+                let mut reader = ObjectReader::new(obj);
+                Self::decode_inner(&mut reader)
+            }
             Err(obj_err) => Err(obj_err.into()),
         }
     }
@@ -433,7 +418,7 @@ impl EncodeDecode for Commit {
         Ok(())
     }
 
-    fn decode_inner(obj: &Object) -> Result<Self, TreeError> {
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
         Err(TreeError::NameLenBounds(0))
     }
 }
@@ -469,7 +454,7 @@ impl Repository {
                     Ok(file)
                 }
                 Ok(Kind::MegaData) => {
-                    let mega_data = match MegaData::deserialize_from(&obj) {
+                    let mega_data = match MegaData::decode(&obj) {
                         Ok(mega_data) => mega_data,
                         Err(tree_err) => return Err(tree_err.into_io_error()),
                     };
@@ -525,7 +510,7 @@ impl Repository {
     fn load_directory(&mut self, hash: &Hash) -> io::Result<Tree> {
         if let Some(result) = self.store.load_kind(Kind::Tree, hash, &mut self.buf) {
             let obj = result?;
-            match Tree::deserialize_from(&obj) {
+            match Tree::decode(&obj) {
                 Ok(dir) => Ok(dir),
                 Err(tree_err) => Err(tree_err.into_io_error()),
             }
@@ -604,7 +589,7 @@ impl Repository {
                             let hash = *obj.header().hash();
                             big_data.push(hash);
                         }
-                        let obj = big_data.finalize_into(&mut self.buf).unwrap();
+                        let obj = big_data.encode(&mut self.buf).unwrap();
                         self.store.save(&obj)?;
                         Item::File(*obj.header().hash())
                     }
@@ -627,7 +612,7 @@ impl Repository {
         if directory.as_map().is_empty() {
             Ok(Item::EmptyTree)
         } else {
-            let obj = directory.finalize_into(&mut self.buf).unwrap();
+            let obj = directory.encode(&mut self.buf).unwrap();
             self.store.save(&obj)?;
             Ok(Item::Tree(*obj.header().hash()))
         }
@@ -1088,18 +1073,18 @@ mod tests {
     }
 
     #[test]
-    fn test_tree_serialize_into() {
+    fn test_tree_encode_inner() {
         let mut d = Tree::new();
         {
             let mut buf = Vec::new();
             let mut obj = MutObject::new(Kind::Data, &mut buf);
-            assert_eq!(d.serialize_into(&mut obj), Err(TreeError::EmptyTree));
+            assert_eq!(d.encode_inner(&mut obj), Err(TreeError::EmptyTree));
         }
         d.insert(String::from("src"), Item::EmptyTree).unwrap();
         {
             let mut buf = Vec::new();
             let mut obj = MutObject::new(Kind::Data, &mut buf);
-            assert_eq!(d.serialize_into(&mut obj), Ok(()));
+            assert_eq!(d.encode_inner(&mut obj), Ok(()));
             let obj = obj.finalize().unwrap();
             assert_eq!(obj.as_data(), b"\x02src\x00");
         }
@@ -1108,7 +1093,7 @@ mod tests {
         {
             let mut buf = Vec::new();
             let mut obj = MutObject::new(Kind::Data, &mut buf);
-            assert_eq!(d.serialize_into(&mut obj), Ok(()));
+            assert_eq!(d.encode_inner(&mut obj), Ok(()));
             let obj = obj.finalize().unwrap();
             assert_eq!(obj.as_data(), b"\x08REAMDE.md\x01\x02src\x00");
         }
@@ -1120,7 +1105,7 @@ mod tests {
         {
             let mut buf = Vec::new();
             let mut obj = MutObject::new(Kind::Data, &mut buf);
-            assert_eq!(d.serialize_into(&mut obj), Ok(()));
+            assert_eq!(d.encode_inner(&mut obj), Ok(()));
             let obj = obj.finalize().unwrap();
             assert_eq!(
                 obj.as_data(),

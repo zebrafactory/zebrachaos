@@ -18,7 +18,7 @@
 //!
 //! ```
 //! use tempfile;
-//! use zf_zebrachaos::{Hash, Item, Kind, MutObject, Repository, Store, Tree};
+//! use zf_zebrachaos::{EncodeDecode, Hash, Item, Kind, MutObject, Repository, Store, Tree};
 //!
 //! let tmpdir = tempfile::TempDir::new().unwrap();
 //! let filename = tmpdir.path().join("chaos.data");
@@ -54,7 +54,7 @@
 //! let tree_hash = {
 //!    let mut tree = Tree::new();
 //!    tree.insert(String::from("my_file"), Item::File(file_hash.clone())).unwrap();
-//!    let obj = tree.finalize_into(&mut buf).unwrap();
+//!    let obj = tree.encode(&mut buf).unwrap();
 //!    assert!(store.save(&obj).unwrap());
 //!    *obj.header().hash()
 //! };
@@ -83,4 +83,4 @@ pub use fsutil::{create_for_append, open_for_append, read_exact_at};
 pub use hashing::{Hash, HexError, Zbase32Error};
 pub use object::{Info, Kind, MutObject, Object, ObjectError, ObjectHeader, finalize_object};
 pub use store::{ObjectIter, Store};
-pub use tree::{Item, MegaData, ObjectReader, Repository, Tree, TreeError};
+pub use tree::{EncodeDecode, Item, MegaData, ObjectReader, Repository, Tree, TreeError};

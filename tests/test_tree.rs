@@ -1,6 +1,7 @@
 use tempfile;
 use zf_zebrachaos::{
-    HEADER, Hash, Item, Kind, Repository, Store, TREE_MAX_DEPTH, Tree, TreeError, finalize_object,
+    EncodeDecode, HEADER, Hash, Item, Kind, Repository, Store, TREE_MAX_DEPTH, Tree, TreeError,
+    finalize_object,
 };
 
 #[test]
@@ -24,7 +25,7 @@ fn test_repository_snapshot_restore() {
         let mut src = Tree::new();
         src.insert(String::from("main.rs"), Item::File(file_hash.clone()))
             .unwrap();
-        let obj = src.finalize_into(&mut buf).unwrap();
+        let obj = src.encode(&mut buf).unwrap();
         assert!(store.save(&obj).unwrap());
         *obj.header().hash()
     };
@@ -38,7 +39,7 @@ fn test_repository_snapshot_restore() {
         tree.insert(String::from("tests"), Item::EmptyTree).unwrap();
         tree.insert(String::from("README.md"), Item::EmptyFile)
             .unwrap();
-        let obj = tree.finalize_into(&mut buf).unwrap();
+        let obj = tree.encode(&mut buf).unwrap();
         assert!(store.save(&obj).unwrap());
         *obj.header().hash()
     };
@@ -74,7 +75,7 @@ fn recursion_helper(store: &mut Store, file_hash: &Hash, depth: usize) -> Hash {
     )
     .unwrap();
     let mut buf = Vec::new();
-    let obj = tree.finalize_into(&mut buf).unwrap();
+    let obj = tree.encode(&mut buf).unwrap();
     store.save(&obj).unwrap();
     *obj.header().hash()
 }
