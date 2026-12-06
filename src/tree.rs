@@ -101,20 +101,14 @@ fn decode_item(reader: &mut ObjectReader) -> Result<Item, ChaosError> {
 fn encode_name(name: &str, obj: &mut MutObject) -> Result<(), ChaosError> {
     let encoded_size = minus_one_encode(name.len())?;
     for buf in [&[encoded_size], name.as_bytes()] {
-        match obj.try_extend_from_slice(buf) {
-            Ok(_) => {}
-            Err(_) => return Err(ChaosError::TreeCapacityExceeded),
-        }
+        obj.try_extend_from_slice(buf)?;
     }
     Ok(())
 }
 
 fn encode_symlink(symlink: &[String], obj: &mut MutObject) -> Result<(), ChaosError> {
     let encoded_count = minus_one_encode(symlink.len())?;
-    match obj.try_extend_from_slice(&[encoded_count]) {
-        Ok(_) => {}
-        Err(_) => return Err(ChaosError::TreeCapacityExceeded),
-    }
+    obj.try_extend_from_slice(&[encoded_count])?;
     for name in symlink {
         encode_name(name, obj)?;
     }
@@ -122,17 +116,11 @@ fn encode_symlink(symlink: &[String], obj: &mut MutObject) -> Result<(), ChaosEr
 }
 
 fn encode_item(item: &Item, obj: &mut MutObject) -> Result<(), ChaosError> {
-    match obj.try_extend_from_slice(&[item.kind_byte()]) {
-        Ok(_) => {}
-        Err(_) => return Err(ChaosError::TreeCapacityExceeded),
-    }
+    obj.try_extend_from_slice(&[item.kind_byte()])?;
     match item {
         Item::EmptyTree | Item::EmptyFile => {}
         Item::Tree(hash) | Item::File(hash) | Item::ExeFile(hash) => {
-            match obj.try_extend_from_slice(hash.as_bytes()) {
-                Ok(_) => {}
-                Err(_) => return Err(ChaosError::TreeCapacityExceeded),
-            }
+            obj.try_extend_from_slice(hash.as_bytes())?;
         }
         Item::SymLink(target) => {
             encode_symlink(target, obj)?;
@@ -207,9 +195,7 @@ impl<'a> ObjectReader<'a> {
     }
 
     /// Enusre full data was consumed.
-    ///
-    /// Fixme: this shoud perhaps be a Drop trait.
-    pub fn finish(self) -> Result<(), ChaosError> {
+    pub fn check_is_consumed(&self) -> Result<(), ChaosError> {
         if self.buf.is_empty() {
             Ok(())
         } else {
@@ -246,7 +232,7 @@ impl EncodeDecode for MegaData {
             Err(ChaosError::EmptyTree)
         } else {
             for hash in &self.leaves {
-                mut_obj.try_extend_from_slice(hash.as_bytes()).unwrap();
+                mut_obj.try_extend_from_slice(hash.as_bytes())?;
             }
             Ok(())
         }
@@ -952,13 +938,13 @@ mod tests {
             assert_eq!(reader.take(48).unwrap(), &data[16..]);
             assert_eq!(reader.buf, &[]);
             assert_eq!(reader.remaining(), 0);
-            assert!(reader.finish().is_ok());
+            assert!(reader.check_is_consumed().is_ok());
         }
 
         {
             let reader = ObjectReader::new(&obj);
             assert_eq!(
-                reader.finish().unwrap_err(),
+                reader.check_is_consumed().unwrap_err(),
                 ChaosError::DataNotConsumed(64)
             );
         }
@@ -967,7 +953,10 @@ mod tests {
             let mut reader = ObjectReader::new(&obj);
             assert_eq!(reader.take(63).unwrap(), &data[..63]);
             assert_eq!(reader.remaining(), 1);
-            assert_eq!(reader.finish().unwrap_err(), ChaosError::DataNotConsumed(1));
+            assert_eq!(
+                reader.check_is_consumed().unwrap_err(),
+                ChaosError::DataNotConsumed(1)
+            );
         }
     }
 

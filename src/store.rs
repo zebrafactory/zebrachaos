@@ -204,8 +204,6 @@ impl Store {
     /// Write object to file if not already present in map.
     ///
     /// If the object's hash is already in the internal `HashMap`, this method does nothing.
-    /// The updside is performance. The downside is this method does not double check that the
-    /// existing object is actually loadable and valid at the present moment.
     pub fn save(&mut self, obj: &Object) -> io::Result<bool> {
         if self.map.contains_key(obj.header().hash()) {
             Ok(false)
@@ -215,22 +213,6 @@ impl Store {
             self.map.insert(*obj.header().hash(), entry);
             self.offset += obj.as_buf().len() as u64;
             Ok(true)
-        }
-    }
-
-    /// Write object to file if not already present, verifying existing object for safety.
-    pub fn save_double_check(&mut self, obj: &Object) -> io::Result<bool> {
-        match self.map.get(obj.header().hash()) {
-            Some(entry) => {
-                // Object is in index, but double check it is readble and valid at this present moment.
-                let mut buf = vec![0; entry.info.buf_len()];
-                read_exact_at(&self.file, &mut buf, entry.offset)?;
-                match Object::validate_with_expected_hash(&buf, obj.header().hash()) {
-                    Ok(_) => Ok(false),
-                    Err(obj_err) => Err(obj_err.into()),
-                }
-            }
-            None => self.save(obj),
         }
     }
 
