@@ -66,7 +66,7 @@ impl<'a, R: Read> Iterator for ObjectIter<'a, R> {
                                     self.is_closed = false;
                                     Some(Ok(header))
                                 }
-                                Err(obj_err) => Some(Err(obj_err.into_io_error())),
+                                Err(obj_err) => Some(Err(obj_err.into())),
                             }
                         }
                         Err(err) => Some(Err(err)),
@@ -227,7 +227,7 @@ impl Store {
                 read_exact_at(&self.file, &mut buf, entry.offset)?;
                 match Object::validate_with_expected_hash(&buf, obj.header().hash()) {
                     Ok(_) => Ok(false),
-                    Err(obj_err) => Err(obj_err.into_io_error()),
+                    Err(obj_err) => Err(obj_err.into()),
                 }
             }
             None => self.save(obj),
@@ -242,7 +242,7 @@ impl Store {
                 match read_exact_at(&self.file, buf, entry.offset) {
                     Ok(_) => match Object::validate_with_expected_hash(buf, hash) {
                         Ok(obj) => Some(Ok(obj)),
-                        Err(obj_err) => Some(Err(obj_err.into_io_error())),
+                        Err(obj_err) => Some(Err(obj_err.into())),
                     },
                     Err(err) => Some(Err(err)),
                 }
@@ -262,7 +262,7 @@ impl Store {
             Some(result) => match result {
                 Ok(obj) => match obj.header().check_kind(kind) {
                     Ok(_) => Some(Ok(obj)),
-                    Err(obj_err) => Some(Err(obj_err.into_io_error())),
+                    Err(obj_err) => Some(Err(obj_err.into())),
                 },
                 Err(err) => Some(Err(err)),
             },
@@ -275,7 +275,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::testhelpers::{HashBitFlipper, random_object};
-    use crate::{BUF_MAX_LEN, DATA_MAX_LEN, DIGEST, Hash, ObjectError};
+    use crate::{BUF_MAX_LEN, ChaosError, DATA_MAX_LEN, DIGEST, Hash};
     use getrandom;
     use tempfile;
 
@@ -380,7 +380,7 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ObjectError::Content)
+                Box::new(ChaosError::Content)
             );
             assert!(iter.is_closed);
         }
@@ -541,7 +541,7 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ObjectError::Content)
+                Box::new(ChaosError::Content)
             );
             assert!(iter.is_closed);
             assert!(iter.next().is_none());
@@ -703,7 +703,7 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ObjectError::Hash)
+                Box::new(ChaosError::Hash)
             );
         }
     }

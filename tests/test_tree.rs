@@ -1,6 +1,6 @@
 use tempfile;
 use zf_zebrachaos::{
-    EncodeDecode, HEADER, Hash, Item, Kind, Repository, Store, TREE_MAX_DEPTH, Tree, TreeError,
+    ChaosError, EncodeDecode, HEADER, Hash, Item, Kind, Repository, Store, TREE_MAX_DEPTH, Tree,
     finalize_object,
 };
 
@@ -108,6 +108,6 @@ fn test_repository_max_depth() {
             .unwrap()
             .downcast()
             .unwrap(),
-        Box::new(TreeError::TreeDepth(TREE_MAX_DEPTH))
+        Box::new(ChaosError::TreeDepth(TREE_MAX_DEPTH))
     );
 }

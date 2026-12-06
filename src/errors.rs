@@ -1,0 +1,69 @@
+use crate::{Hash, Item, Kind};
+
+/// Error encountered when decoding or encoding a tree.
+#[derive(Debug, PartialEq)]
+pub enum ChaosError {
+    /// Length of full buffer does not match expected value.
+    BufLen,
+
+    /// Buffer length is outside of range `(BUF_MIN_LEN..=BUF_MAX_LEN)`.
+    BufLenBounds,
+
+    /// Bytes needed for header are not available in buffer.
+    HeaderLen,
+
+    /// Length of object data does not match expected value.
+    DataLen,
+
+    /// Length of object data is zero or greater than `DATA_MAX_LEN`.
+    DataLenBounds,
+
+    /// Computed content hash does not match hash in framing header.
+    Content,
+
+    /// Hash in framing header does not match hash in index.
+    Hash,
+
+    /// Invalid Kind.
+    Kind(u8),
+
+    /// Kind is not the kind that was called for.
+    ExpectedKind(Kind, Kind),
+
+    NameLenBounds(usize),
+    NameUtf8(std::string::FromUtf8Error),
+    BadName(String),
+    DuplicateName(String, Item),
+    ItemKind(u8),
+    EmptyTree,
+    TreeCapacityExceeded,
+    DataNotAvailable(usize, usize),
+    DataNotConsumed(usize),
+    ObjectNotFound(Hash),
+    TreeDepth(usize),
+}
+
+impl Into<std::io::Error> for ChaosError {
+    fn into(self) -> std::io::Error {
+        std::io::Error::other(self)
+    }
+}
+
+impl core::fmt::Display for ChaosError {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        f.write_str(&format!("ChaosError::{self:?}"))
+    }
+}
+
+impl core::error::Error for ChaosError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_chaoserror_display_fmt() {
+        let err = ChaosError::Content;
+        assert_eq!(format!("{err}"), "ChaosError::Content");
+    }
+}

@@ -1,6 +1,6 @@
 use std::io::ErrorKind;
 use tempfile;
-use zf_zebrachaos::{Kind, MutObject, ObjectError, Store};
+use zf_zebrachaos::{ChaosError, Kind, MutObject, Store};
 
 #[test]
 fn test_store_create_open() {
@@ -63,6 +63,6 @@ fn test_store_load_kind() {
             .unwrap()
             .downcast()
             .unwrap(),
-        Box::new(ObjectError::ExpectedKind(Kind::MegaData, Kind::Data))
+        Box::new(ChaosError::ExpectedKind(Kind::MegaData, Kind::Data))
     );
 }

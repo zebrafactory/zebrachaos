@@ -1,51 +1,5 @@
-use crate::{Hash, always::*};
+use crate::{ChaosError, Hash, always::*};
 use std::io;
-
-/// Error returned when building and validating objects.
-#[derive(Debug, PartialEq)]
-pub enum ObjectError {
-    /// Length of full buffer does not match expected value.
-    BufLen,
-
-    /// Buffer length is outside of range `(BUF_MIN_LEN..=BUF_MAX_LEN)`.
-    BufLenBounds,
-
-    /// Bytes needed for header are not available in buffer.
-    HeaderLen,
-
-    /// Length of object data does not match expected value.
-    DataLen,
-
-    /// Length of object data is zero or greater than `DATA_MAX_LEN`.
-    DataLenBounds,
-
-    /// Computed content hash does not match hash in framing header.
-    Content,
-
-    /// Hash in framing header does not match hash in index.
-    Hash,
-
-    /// Invalid Kind.
-    Kind(u8),
-
-    /// Kind is not the kind that was called for.
-    ExpectedKind(Kind, Kind),
-}
-
-impl ObjectError {
-    /// Consume error, embedding it in an `io::Error`.
-    pub fn into_io_error(self) -> io::Error {
-        io::Error::other(self)
-    }
-}
-
-impl core::fmt::Display for ObjectError {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        f.write_str(&format!("ObjectError::{self:?}"))
-    }
-}
-
-impl std::error::Error for ObjectError {}
 
 /// Each object has a "kind" byte.
 #[derive(Debug, PartialEq)]
@@ -71,7 +25,7 @@ pub enum Kind {
 }
 
 impl TryFrom<u8> for Kind {
-    type Error = ObjectError;
+    type Error = ChaosError;
 
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
@@ -80,7 +34,7 @@ impl TryFrom<u8> for Kind {
             2 => Ok(Self::MegaData),
             3 => Ok(Self::Tree),
             4 => Ok(Self::Commit),
-            _ => Err(ObjectError::Kind(value)),
+            _ => Err(ChaosError::Kind(value)),
         }
     }
 }
@@ -99,9 +53,9 @@ impl Info {
     }
 
     /// Build info.
-    pub fn build(size: usize, kind: u8) -> Result<Self, ObjectError> {
+    pub fn build(size: usize, kind: u8) -> Result<Self, ChaosError> {
         if !(1..=DATA_MAX_LEN).contains(&size) {
-            Err(ObjectError::DataLenBounds)
+            Err(ChaosError::DataLenBounds)
         } else {
             let value = (size - 1) as u32 | (kind as u32) << 24;
             Ok(Self { value })
@@ -154,7 +108,7 @@ impl ObjectHeader {
     }
 
     /// Compute hash and info corresponding to `kind` and `data`.
-    pub fn build(kind: u8, data: &[u8]) -> Result<Self, ObjectError> {
+    pub fn build(kind: u8, data: &[u8]) -> Result<Self, ChaosError> {
         let info = Info::build(data.len(), kind)?;
         let hash = Hash::compute_with_info(info.value, data);
         Ok(Self { hash, info })
@@ -164,11 +118,11 @@ impl ObjectHeader {
     ///
     /// If you need access to this `ObjectHeader` instance  and `buf` after this method succeeds,
     /// use [Object::header()] and [Object::as_buf()].
-    pub fn validate_object<'a>(self, buf: &'a [u8]) -> Result<Object<'a>, ObjectError> {
+    pub fn validate_object<'a>(self, buf: &'a [u8]) -> Result<Object<'a>, ChaosError> {
         if self.buf_len() != buf.len() {
-            Err(ObjectError::BufLen)
+            Err(ChaosError::BufLen)
         } else if self.hash != Hash::compute(&buf[DIGEST..]) {
-            Err(ObjectError::Content)
+            Err(ChaosError::Content)
         } else {
             Ok(Object { header: self, buf })
         }
@@ -182,24 +136,24 @@ impl ObjectHeader {
         self,
         buf: &'a [u8],
         hash: &Hash,
-    ) -> Result<Object<'a>, ObjectError> {
+    ) -> Result<Object<'a>, ChaosError> {
         if self.buf_len() != buf.len() {
-            Err(ObjectError::BufLen)
+            Err(ChaosError::BufLen)
         } else if self.hash != Hash::compute(&buf[DIGEST..]) {
-            Err(ObjectError::Content)
+            Err(ChaosError::Content)
         } else if &self.hash != hash {
-            Err(ObjectError::Hash)
+            Err(ChaosError::Hash)
         } else {
             Ok(Object { header: self, buf })
         }
     }
 
     /// Valadite object data against this header.
-    pub fn verify(self, data: &[u8]) -> Result<ObjectHeader, ObjectError> {
+    pub fn verify(self, data: &[u8]) -> Result<ObjectHeader, ChaosError> {
         if self.data_len() != data.len() {
-            Err(ObjectError::DataLen)
+            Err(ChaosError::DataLen)
         } else if self.hash != Hash::compute_with_info(self.info.value, data) {
-            Err(ObjectError::Content)
+            Err(ChaosError::Content)
         } else {
             Ok(self)
         }
@@ -231,14 +185,14 @@ impl ObjectHeader {
     }
 
     /// Convert to Kind
-    pub fn try_kind(&self) -> Result<Kind, ObjectError> {
+    pub fn try_kind(&self) -> Result<Kind, ChaosError> {
         Kind::try_from(self.info.kind())
     }
 
-    pub fn check_kind(&self, kind: Kind) -> Result<(), ObjectError> {
+    pub fn check_kind(&self, kind: Kind) -> Result<(), ChaosError> {
         match self.try_kind() {
             Ok(k) if k == kind => Ok(()),
-            Ok(other) => Err(ObjectError::ExpectedKind(kind, other)),
+            Ok(other) => Err(ChaosError::ExpectedKind(kind, other)),
             Err(err) => Err(err),
         }
     }
@@ -249,9 +203,9 @@ impl ObjectHeader {
     }
 
     /// Read and extract 49 byte [ObjectHeader] from a buffer.
-    pub fn read_from_buf(buf: &[u8]) -> Result<Self, ObjectError> {
+    pub fn read_from_buf(buf: &[u8]) -> Result<Self, ChaosError> {
         if buf.len() < HEADER {
-            Err(ObjectError::HeaderLen)
+            Err(ChaosError::HeaderLen)
         } else {
             let hash = Hash::from_slice(&buf[HASH_RANGE]).unwrap();
             let info = u32::from_le_bytes(buf[INFO_RANGE].try_into().unwrap());
@@ -263,9 +217,9 @@ impl ObjectHeader {
     }
 
     /// Write
-    pub fn write_to_buf(&self, buf: &mut [u8]) -> Result<(), ObjectError> {
+    pub fn write_to_buf(&self, buf: &mut [u8]) -> Result<(), ChaosError> {
         if buf.len() < HEADER {
-            Err(ObjectError::HeaderLen)
+            Err(ChaosError::HeaderLen)
         } else {
             buf[HASH_RANGE].copy_from_slice(self.hash.as_bytes());
             buf[INFO_RANGE].copy_from_slice(&self.info.value.to_le_bytes());
@@ -283,13 +237,13 @@ pub struct Object<'a> {
 
 impl<'a> Object<'a> {
     /// Validate object in `buf`.
-    pub fn validate(buf: &'a [u8]) -> Result<Self, ObjectError> {
+    pub fn validate(buf: &'a [u8]) -> Result<Self, ChaosError> {
         let header = ObjectHeader::read_from_buf(buf)?;
         header.validate_object(buf)
     }
 
     /// Internally validate object in `buf` and ensure its hash in-buffer matches `hash`.
-    pub fn validate_with_expected_hash(buf: &'a [u8], hash: &Hash) -> Result<Self, ObjectError> {
+    pub fn validate_with_expected_hash(buf: &'a [u8], hash: &Hash) -> Result<Self, ChaosError> {
         let header = ObjectHeader::read_from_buf(buf)?;
         header.validate_object_with_expected_hash(buf, hash)
     }
@@ -328,9 +282,9 @@ impl<'a> Object<'a> {
 /// assert_eq!(obj.header().kind(), 42);
 /// assert_eq!(obj.as_data(), &[0]);
 /// ```
-pub fn finalize_object<'a>(kind: u8, buf: &'a mut [u8]) -> Result<Object<'a>, ObjectError> {
+pub fn finalize_object<'a>(kind: u8, buf: &'a mut [u8]) -> Result<Object<'a>, ChaosError> {
     if !(BUF_MIN_LEN..=BUF_MAX_LEN).contains(&buf.len()) {
-        Err(ObjectError::BufLenBounds)
+        Err(ChaosError::BufLenBounds)
     } else {
         let header = ObjectHeader::build(kind, &buf[HEADER..])?;
         header.write_to_buf(buf)?;
@@ -362,11 +316,11 @@ impl<'a> MutObject<'a> {
     /// Append *all* data to buffer if it fits, otherwise append *nothing*.
     ///
     /// If `data` is empty or if there is not room for *all* of `data` to be appended to
-    /// the buffer, the buffer remainins unmodified and an [ObjectError::DataLenBounds]
+    /// the buffer, the buffer remainins unmodified and an [ChaosError::DataLenBounds]
     /// `Err()` is returned.
-    pub fn try_extend_from_slice(&mut self, data: &[u8]) -> Result<(), ObjectError> {
+    pub fn try_extend_from_slice(&mut self, data: &[u8]) -> Result<(), ChaosError> {
         if data.is_empty() || data.len() > self.remaining() {
-            Err(ObjectError::DataLenBounds)
+            Err(ChaosError::DataLenBounds)
         } else {
             self.buf.extend_from_slice(data);
             Ok(())
@@ -378,11 +332,11 @@ impl<'a> MutObject<'a> {
     /// This will never extend the buffer past its allowed size.  It is not an error for this
     /// method to append zero bytes when the buffer is already full, in which case `Ok(0)` is returned.
     ///
-    /// However, it is an error if `data` is empty, in which case an [ObjectError::DataLenBounds]
+    /// However, it is an error if `data` is empty, in which case an [ChaosError::DataLenBounds]
     /// `Err()` is returned.
-    pub fn bound_extend_from_slice(&mut self, data: &[u8]) -> Result<usize, ObjectError> {
+    pub fn bound_extend_from_slice(&mut self, data: &[u8]) -> Result<usize, ChaosError> {
         if data.is_empty() {
-            Err(ObjectError::DataLenBounds)
+            Err(ChaosError::DataLenBounds)
         } else {
             let n = core::cmp::min(data.len(), self.remaining());
             self.buf.extend_from_slice(&data[..n]);
@@ -391,7 +345,7 @@ impl<'a> MutObject<'a> {
     }
 
     /// Finalize buffer: set size and kind, compute hash, set hash.
-    pub fn finalize(self) -> Result<Object<'a>, ObjectError> {
+    pub fn finalize(self) -> Result<Object<'a>, ChaosError> {
         // FIXME: This should not error because we keep buffer size in check with above 2 methods.
         // This should probably be unwrapped.
         finalize_object(self.kind as u8, self.buf)
@@ -406,12 +360,6 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn test_objecterror_display_fmt() {
-        let err = ObjectError::Content;
-        assert_eq!(format!("{err}"), "ObjectError::Content");
-    }
-
-    #[test]
     fn test_kind_roundtrip() {
         for (kind, raw) in [
             (Kind::Control, 0),
@@ -424,19 +372,16 @@ mod tests {
             assert_eq!(kind as u8, raw);
         }
         for raw in 5..=255 {
-            assert_eq!(Kind::try_from(raw).unwrap_err(), ObjectError::Kind(raw));
+            assert_eq!(Kind::try_from(raw).unwrap_err(), ChaosError::Kind(raw));
         }
     }
 
     #[test]
     fn test_objectheader_build() {
-        assert_eq!(ObjectHeader::build(0, &[]), Err(ObjectError::DataLenBounds));
+        assert_eq!(ObjectHeader::build(0, &[]), Err(ChaosError::DataLenBounds));
         let mut buf = Vec::with_capacity(DATA_MAX_LEN + 1);
         buf.resize(DATA_MAX_LEN + 1, 0);
-        assert_eq!(
-            ObjectHeader::build(0, &buf),
-            Err(ObjectError::DataLenBounds)
-        );
+        assert_eq!(ObjectHeader::build(0, &buf), Err(ChaosError::DataLenBounds));
 
         // buf.len() == DATA_MAX_LEN, kind == 0
         buf.resize(DATA_MAX_LEN, 0);
@@ -505,7 +450,7 @@ mod tests {
         buf.extend_from_slice(b"b");
         assert_eq!(
             header.validate_object(&mut buf).unwrap_err(),
-            ObjectError::BufLen
+            ChaosError::BufLen
         );
     }
 
@@ -563,7 +508,7 @@ mod tests {
                 header
                     .validate_object_with_expected_hash(&buf, &bad)
                     .unwrap_err(),
-                ObjectError::Hash
+                ChaosError::Hash
             );
         }
     }
@@ -588,32 +533,29 @@ mod tests {
         assert_eq!(header.check_kind(Kind::Data), Ok(()));
         assert_eq!(
             header.check_kind(Kind::Control),
-            Err(ObjectError::ExpectedKind(Kind::Control, Kind::Data))
+            Err(ChaosError::ExpectedKind(Kind::Control, Kind::Data))
         );
         assert_eq!(
             header.check_kind(Kind::MegaData),
-            Err(ObjectError::ExpectedKind(Kind::MegaData, Kind::Data))
+            Err(ChaosError::ExpectedKind(Kind::MegaData, Kind::Data))
         );
         assert_eq!(
             header.check_kind(Kind::Tree),
-            Err(ObjectError::ExpectedKind(Kind::Tree, Kind::Data))
+            Err(ChaosError::ExpectedKind(Kind::Tree, Kind::Data))
         );
 
         let header = ObjectHeader::build(69, &data).unwrap();
         for kind in [Kind::Control, Kind::Data, Kind::MegaData, Kind::Tree] {
-            assert_eq!(header.check_kind(kind), Err(ObjectError::Kind(69)));
+            assert_eq!(header.check_kind(kind), Err(ChaosError::Kind(69)));
         }
     }
 
     #[test]
     fn test_objectheader_read_from_buf() {
-        assert_eq!(
-            ObjectHeader::read_from_buf(&[]),
-            Err(ObjectError::HeaderLen)
-        );
+        assert_eq!(ObjectHeader::read_from_buf(&[]), Err(ChaosError::HeaderLen));
         assert_eq!(
             ObjectHeader::read_from_buf(&[42; HEADER - 1]),
-            Err(ObjectError::HeaderLen)
+            Err(ChaosError::HeaderLen)
         );
         let header = ObjectHeader::read_from_buf(&[42; HEADER]).unwrap();
         assert_eq!(header.hash(), &Hash::from_bytes([42; DIGEST]));
@@ -638,10 +580,10 @@ mod tests {
         let header = ObjectHeader::new(hash.clone(), info);
         assert_eq!(header.data_len(), 70);
         assert_eq!(header.kind(), 0);
-        assert_eq!(header.write_to_buf(&mut []), Err(ObjectError::HeaderLen));
+        assert_eq!(header.write_to_buf(&mut []), Err(ChaosError::HeaderLen));
         assert_eq!(
             header.write_to_buf(&mut [0; HEADER - 1]),
-            Err(ObjectError::HeaderLen)
+            Err(ChaosError::HeaderLen)
         );
 
         let mut buf = [0; HEADER];
@@ -677,11 +619,11 @@ mod tests {
         for kind in 0..=255 {
             assert_eq!(
                 finalize_object(kind, &mut []).unwrap_err(),
-                ObjectError::BufLenBounds
+                ChaosError::BufLenBounds
             );
             assert_eq!(
                 finalize_object(kind, &mut [0; HEADER]).unwrap_err(),
-                ObjectError::BufLenBounds
+                ChaosError::BufLenBounds
             );
             buf.clear();
             buf.resize(HEADER + 1, 0);
@@ -703,7 +645,7 @@ mod tests {
             buf.resize(BUF_MAX_LEN + 1, 0);
             assert_eq!(
                 finalize_object(kind, &mut buf).unwrap_err(),
-                ObjectError::BufLenBounds
+                ChaosError::BufLenBounds
             );
         }
         assert_eq!(set.len(), 512);
@@ -729,7 +671,7 @@ mod tests {
         let mut data = Vec::with_capacity(DATA_MAX_LEN);
         assert_eq!(
             obj.try_extend_from_slice(&data).unwrap_err(),
-            ObjectError::DataLenBounds
+            ChaosError::DataLenBounds
         );
         assert_eq!(obj.remaining(), DATA_MAX_LEN);
 
@@ -750,7 +692,7 @@ mod tests {
         assert_eq!(data.len(), 1);
         assert_eq!(
             obj.try_extend_from_slice(&data).unwrap_err(),
-            ObjectError::DataLenBounds
+            ChaosError::DataLenBounds
         );
         assert_eq!(obj.buf, &vec![0; BUF_MAX_LEN]);
         assert_eq!(obj.remaining(), 0);
@@ -763,7 +705,7 @@ mod tests {
         let mut obj = MutObject::new(Kind::Control, &mut buf);
         assert_eq!(
             obj.bound_extend_from_slice(&[]).unwrap_err(),
-            ObjectError::DataLenBounds
+            ChaosError::DataLenBounds
         );
     }
 
@@ -796,7 +738,7 @@ mod tests {
         // But after all of this, should still be an error to append empty data
         assert_eq!(
             obj.bound_extend_from_slice(&[]).unwrap_err(),
-            ObjectError::DataLenBounds
+            ChaosError::DataLenBounds
         );
     }
 
@@ -805,7 +747,7 @@ mod tests {
         let mut buf = Vec::new();
         let obj = MutObject::new(Kind::Data, &mut buf);
         assert_eq!(obj.buf.len(), HEADER);
-        assert_eq!(obj.finalize().unwrap_err(), ObjectError::BufLenBounds);
+        assert_eq!(obj.finalize().unwrap_err(), ChaosError::BufLenBounds);
 
         let mut buf = Vec::new();
         let obj = MutObject::new(Kind::Data, &mut buf);

@@ -1,8 +1,8 @@
 // See https://git-scm.com/book/en/v2/Git-Internals-Git-Objects
 
 use crate::{
-    DATA_MAX_LEN, DIGEST, HEADER, Hash, Kind, MutObject, Object, ObjectError, Store,
-    TREE_MAX_DEPTH, create_for_append, finalize_object,
+    ChaosError, DATA_MAX_LEN, DIGEST, HEADER, Hash, Kind, MutObject, Object, Store, TREE_MAX_DEPTH,
+    create_for_append, finalize_object,
 };
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -14,44 +14,6 @@ use std::{
     fs::Permissions,
     os::unix::fs::{PermissionsExt, symlink},
 };
-
-/// Error encountered when decoding or encoding a tree.
-#[derive(Debug, PartialEq)]
-pub enum TreeError {
-    NameLenBounds(usize),
-    NameUtf8(std::string::FromUtf8Error),
-    BadName(String),
-    DuplicateName(String, Item),
-    ItemKind(u8),
-    EmptyTree,
-    TreeCapacityExceeded,
-    DataNotAvailable(usize, usize),
-    DataNotConsumed(usize),
-    ObjectNotFound(Hash),
-    ObjectError(ObjectError),
-    TreeDepth(usize),
-}
-
-impl TreeError {
-    /// Consume error, embedding it in an `io::Error`.
-    pub fn into_io_error(self) -> io::Error {
-        io::Error::other(self)
-    }
-}
-
-impl core::fmt::Display for TreeError {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        f.write_str(&format!("TreeError::{self:?}"))
-    }
-}
-
-impl core::error::Error for TreeError {}
-
-impl From<ObjectError> for TreeError {
-    fn from(obj_err: ObjectError) -> Self {
-        Self::ObjectError(obj_err)
-    }
-}
 
 /// Value in the directory map.
 #[derive(Debug, PartialEq)]
@@ -88,11 +50,11 @@ impl Item {
     }
 }
 
-fn minus_one_encode(size: usize) -> Result<u8, TreeError> {
+fn minus_one_encode(size: usize) -> Result<u8, ChaosError> {
     if (1..=256).contains(&size) {
         Ok((size - 1) as u8)
     } else {
-        Err(TreeError::NameLenBounds(size))
+        Err(ChaosError::NameLenBounds(size))
     }
 }
 
@@ -100,17 +62,17 @@ fn minus_one_decode(encoded_size: u8) -> usize {
     encoded_size as usize + 1
 }
 
-fn decode_name(reader: &mut ObjectReader) -> Result<String, TreeError> {
+fn decode_name(reader: &mut ObjectReader) -> Result<String, ChaosError> {
     let size = minus_one_decode(reader.take(1)?[0]);
     let mut key = Vec::with_capacity(size);
     key.extend_from_slice(reader.take(size)?);
     match String::from_utf8(key) {
         Ok(name) => Ok(name),
-        Err(utf8_err) => Err(TreeError::NameUtf8(utf8_err)),
+        Err(utf8_err) => Err(ChaosError::NameUtf8(utf8_err)),
     }
 }
 
-fn decode_symlink(reader: &mut ObjectReader) -> Result<Vec<String>, TreeError> {
+fn decode_symlink(reader: &mut ObjectReader) -> Result<Vec<String>, ChaosError> {
     let count = minus_one_decode(reader.take(1)?[0]);
     let mut names = Vec::with_capacity(count);
     for _ in 0..count {
@@ -119,11 +81,11 @@ fn decode_symlink(reader: &mut ObjectReader) -> Result<Vec<String>, TreeError> {
     Ok(names)
 }
 
-fn decode_hash(reader: &mut ObjectReader) -> Result<Hash, TreeError> {
+fn decode_hash(reader: &mut ObjectReader) -> Result<Hash, ChaosError> {
     Ok(Hash::from_slice(reader.take(DIGEST)?).unwrap())
 }
 
-fn decode_item(reader: &mut ObjectReader) -> Result<Item, TreeError> {
+fn decode_item(reader: &mut ObjectReader) -> Result<Item, ChaosError> {
     let kind = reader.take(1)?[0];
     match kind {
         0 => Ok(Item::EmptyTree),
@@ -132,26 +94,26 @@ fn decode_item(reader: &mut ObjectReader) -> Result<Item, TreeError> {
         3 => Ok(Item::File(decode_hash(reader)?)),
         4 => Ok(Item::ExeFile(decode_hash(reader)?)),
         5 => Ok(Item::SymLink(decode_symlink(reader)?)),
-        _ => Err(TreeError::ItemKind(kind)),
+        _ => Err(ChaosError::ItemKind(kind)),
     }
 }
 
-fn encode_name(name: &str, obj: &mut MutObject) -> Result<(), TreeError> {
+fn encode_name(name: &str, obj: &mut MutObject) -> Result<(), ChaosError> {
     let encoded_size = minus_one_encode(name.len())?;
     for buf in [&[encoded_size], name.as_bytes()] {
         match obj.try_extend_from_slice(buf) {
             Ok(_) => {}
-            Err(_) => return Err(TreeError::TreeCapacityExceeded),
+            Err(_) => return Err(ChaosError::TreeCapacityExceeded),
         }
     }
     Ok(())
 }
 
-fn encode_symlink(symlink: &[String], obj: &mut MutObject) -> Result<(), TreeError> {
+fn encode_symlink(symlink: &[String], obj: &mut MutObject) -> Result<(), ChaosError> {
     let encoded_count = minus_one_encode(symlink.len())?;
     match obj.try_extend_from_slice(&[encoded_count]) {
         Ok(_) => {}
-        Err(_) => return Err(TreeError::TreeCapacityExceeded),
+        Err(_) => return Err(ChaosError::TreeCapacityExceeded),
     }
     for name in symlink {
         encode_name(name, obj)?;
@@ -159,17 +121,17 @@ fn encode_symlink(symlink: &[String], obj: &mut MutObject) -> Result<(), TreeErr
     Ok(())
 }
 
-fn encode_item(item: &Item, obj: &mut MutObject) -> Result<(), TreeError> {
+fn encode_item(item: &Item, obj: &mut MutObject) -> Result<(), ChaosError> {
     match obj.try_extend_from_slice(&[item.kind_byte()]) {
         Ok(_) => {}
-        Err(_) => return Err(TreeError::TreeCapacityExceeded),
+        Err(_) => return Err(ChaosError::TreeCapacityExceeded),
     }
     match item {
         Item::EmptyTree | Item::EmptyFile => {}
         Item::Tree(hash) | Item::File(hash) | Item::ExeFile(hash) => {
             match obj.try_extend_from_slice(hash.as_bytes()) {
                 Ok(_) => {}
-                Err(_) => return Err(TreeError::TreeCapacityExceeded),
+                Err(_) => return Err(ChaosError::TreeCapacityExceeded),
             }
         }
         Item::SymLink(target) => {
@@ -184,7 +146,7 @@ fn encode_item(item: &Item, obj: &mut MutObject) -> Result<(), TreeError> {
 /// # Examples
 ///
 /// ```
-/// use zf_zebrachaos::{Kind, MutObject, ObjectReader, TreeError};
+/// use zf_zebrachaos::{Kind, MutObject, ObjectReader, ChaosError};
 ///
 /// let mut buf = Vec::new();
 /// let mut obj = MutObject::new(Kind::Data, &mut buf);
@@ -194,7 +156,7 @@ fn encode_item(item: &Item, obj: &mut MutObject) -> Result<(), TreeError> {
 /// assert!(!reader.is_empty());
 /// assert_eq!(reader.take(12).unwrap(), b"hello, world");
 /// assert!(reader.is_empty());
-/// assert_eq!(reader.take(1).unwrap_err(), TreeError::DataNotAvailable(1, 0));
+/// assert_eq!(reader.take(1).unwrap_err(), ChaosError::DataNotAvailable(1, 0));
 /// ```
 #[derive(Debug)]
 pub struct ObjectReader<'a> {
@@ -225,9 +187,9 @@ impl<'a> ObjectReader<'a> {
     }
 
     /// If available, consume `amount` bytes from buffer.
-    pub fn take(&mut self, amount: usize) -> Result<&[u8], TreeError> {
+    pub fn take(&mut self, amount: usize) -> Result<&[u8], ChaosError> {
         if self.buf.len() < amount {
-            Err(TreeError::DataNotAvailable(amount, self.buf.len()))
+            Err(ChaosError::DataNotAvailable(amount, self.buf.len()))
         } else {
             let taken = &self.buf[..amount];
             self.buf = &self.buf[amount..];
@@ -236,9 +198,9 @@ impl<'a> ObjectReader<'a> {
     }
 
     /// If avialable, peak at next *amount* bytes in buffer, without consuming any bytes.
-    pub fn peak(&self, amount: usize) -> Result<&[u8], TreeError> {
+    pub fn peak(&self, amount: usize) -> Result<&[u8], ChaosError> {
         if self.buf.len() < amount {
-            Err(TreeError::DataNotAvailable(amount, self.buf.len()))
+            Err(ChaosError::DataNotAvailable(amount, self.buf.len()))
         } else {
             Ok(&self.buf[..amount])
         }
@@ -247,11 +209,11 @@ impl<'a> ObjectReader<'a> {
     /// Enusre full data was consumed.
     ///
     /// Fixme: this shoud perhaps be a Drop trait.
-    pub fn finish(self) -> Result<(), TreeError> {
+    pub fn finish(self) -> Result<(), ChaosError> {
         if self.buf.is_empty() {
             Ok(())
         } else {
-            Err(TreeError::DataNotConsumed(self.buf.len()))
+            Err(ChaosError::DataNotConsumed(self.buf.len()))
         }
     }
 }
@@ -279,9 +241,9 @@ impl MegaData {
 impl EncodeDecode for MegaData {
     const KIND: Kind = Kind::MegaData;
 
-    fn encode_inner(&self, mut_obj: &mut MutObject) -> Result<(), TreeError> {
+    fn encode_inner(&self, mut_obj: &mut MutObject) -> Result<(), ChaosError> {
         if self.leaves.is_empty() {
-            Err(TreeError::EmptyTree)
+            Err(ChaosError::EmptyTree)
         } else {
             for hash in &self.leaves {
                 mut_obj.try_extend_from_slice(hash.as_bytes()).unwrap();
@@ -290,7 +252,7 @@ impl EncodeDecode for MegaData {
         }
     }
 
-    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError> {
         let mut big_data = Self::new();
         while !reader.is_empty() {
             big_data.push(decode_hash(reader)?);
@@ -334,12 +296,12 @@ impl Tree {
         &self.map
     }
 
-    pub fn insert(&mut self, name: String, item: Item) -> Result<(), TreeError> {
+    pub fn insert(&mut self, name: String, item: Item) -> Result<(), ChaosError> {
         minus_one_encode(name.len())?;
         if &name == "." || &name == ".." {
-            Err(TreeError::BadName(name))
+            Err(ChaosError::BadName(name))
         } else if self.map.contains_key(&name) {
-            Err(TreeError::DuplicateName(name, item))
+            Err(ChaosError::DuplicateName(name, item))
         } else {
             self.map.insert(name, item);
             Ok(())
@@ -350,9 +312,9 @@ impl Tree {
 impl EncodeDecode for Tree {
     const KIND: Kind = Kind::Tree;
 
-    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError> {
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError> {
         if self.map.is_empty() {
-            Err(TreeError::EmptyTree)
+            Err(ChaosError::EmptyTree)
         } else {
             let mut pairs = Vec::from_iter(self.map.iter());
             pairs.sort_by(|a, b| a.0.cmp(b.0));
@@ -364,7 +326,7 @@ impl EncodeDecode for Tree {
         }
     }
 
-    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError> {
         let mut directory = Tree::new();
         while !reader.is_empty() {
             let name = decode_name(reader)?;
@@ -378,19 +340,19 @@ impl EncodeDecode for Tree {
 pub trait EncodeDecode {
     const KIND: Kind;
 
-    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError>;
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError>;
 
-    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError>
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError>
     where
         Self: Sized;
 
-    fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, TreeError> {
+    fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, ChaosError> {
         let mut obj = MutObject::new(Self::KIND, buf);
         self.encode_inner(&mut obj)?;
         Ok(obj.finalize().unwrap())
     }
 
-    fn decode(obj: &Object) -> Result<Self, TreeError>
+    fn decode(obj: &Object) -> Result<Self, ChaosError>
     where
         Self: Sized,
     {
@@ -414,12 +376,12 @@ pub struct Commit {
 impl EncodeDecode for Commit {
     const KIND: Kind = Kind::Commit;
 
-    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), TreeError> {
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError> {
         Ok(())
     }
 
-    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, TreeError> {
-        Err(TreeError::NameLenBounds(0))
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError> {
+        Err(ChaosError::NameLenBounds(0))
     }
 }
 
@@ -456,7 +418,7 @@ impl Repository {
                 Ok(Kind::MegaData) => {
                     let mega_data = match MegaData::decode(&obj) {
                         Ok(mega_data) => mega_data,
-                        Err(tree_err) => return Err(tree_err.into_io_error()),
+                        Err(tree_err) => return Err(tree_err.into()),
                     };
                     for leaf_hash in mega_data.as_vec() {
                         // FIXME: probably should add a depth counter to MegaData. Also, currently we only
@@ -467,7 +429,7 @@ impl Repository {
                             let obj = result?;
                             file.write_all(obj.as_data())?;
                         } else {
-                            return Err(TreeError::ObjectNotFound(*leaf_hash).into_io_error());
+                            return Err(ChaosError::ObjectNotFound(*leaf_hash).into());
                         }
                     }
                     Ok(file)
@@ -475,7 +437,7 @@ impl Repository {
                 _ => panic!("oh no"),
             }
         } else {
-            Err(TreeError::ObjectNotFound(*hash).into_io_error())
+            Err(ChaosError::ObjectNotFound(*hash).into())
         }
     }
 
@@ -512,16 +474,16 @@ impl Repository {
             let obj = result?;
             match Tree::decode(&obj) {
                 Ok(dir) => Ok(dir),
-                Err(tree_err) => Err(tree_err.into_io_error()),
+                Err(tree_err) => Err(tree_err.into()),
             }
         } else {
-            Err(TreeError::ObjectNotFound(*hash).into_io_error())
+            Err(ChaosError::ObjectNotFound(*hash).into())
         }
     }
 
     fn restore_inner(&mut self, hash: &Hash, path: &Path, depth: usize) -> io::Result<()> {
         if depth >= TREE_MAX_DEPTH {
-            return Err(TreeError::TreeDepth(depth).into_io_error());
+            return Err(ChaosError::TreeDepth(depth).into());
         }
         let dir = self.load_directory(hash)?;
         for (name, item) in dir.as_map() {
@@ -558,7 +520,7 @@ impl Repository {
 
     fn snapshot_inner(&mut self, dir: &Path, depth: usize) -> io::Result<Item> {
         if depth >= TREE_MAX_DEPTH {
-            return Err(TreeError::TreeDepth(depth).into_io_error());
+            return Err(ChaosError::TreeDepth(depth).into());
         }
         let mut directory = Tree::new();
         for result in fs::read_dir(dir)? {
@@ -632,10 +594,10 @@ mod tests {
 
     #[test]
     fn test_minus_one_encoding_roundtrip() {
-        assert_eq!(minus_one_encode(0), Err(TreeError::NameLenBounds(0)));
+        assert_eq!(minus_one_encode(0), Err(ChaosError::NameLenBounds(0)));
         assert_eq!(minus_one_encode(1), Ok(0));
         assert_eq!(minus_one_encode(256), Ok(255));
-        assert_eq!(minus_one_encode(257), Err(TreeError::NameLenBounds(257)));
+        assert_eq!(minus_one_encode(257), Err(ChaosError::NameLenBounds(257)));
         for size in 1..257 {
             assert_eq!(minus_one_encode(size), Ok((size - 1) as u8));
             let encoded = minus_one_encode(size).unwrap();
@@ -651,22 +613,22 @@ mod tests {
         let mut reader = ObjectReader::raw(&[]);
         assert_eq!(
             decode_name(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         let mut reader = ObjectReader::raw(&[0]);
         assert_eq!(
             decode_name(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         let mut reader = ObjectReader::raw(&[1]);
         assert_eq!(
             decode_name(&mut reader),
-            Err(TreeError::DataNotAvailable(2, 0))
+            Err(ChaosError::DataNotAvailable(2, 0))
         );
         let mut reader = ObjectReader::raw(&[1, 0x41]);
         assert_eq!(
             decode_name(&mut reader),
-            Err(TreeError::DataNotAvailable(2, 1))
+            Err(ChaosError::DataNotAvailable(2, 1))
         );
 
         let mut reader = ObjectReader::raw(&[0, 0x42]);
@@ -679,7 +641,7 @@ mod tests {
         let mut reader = ObjectReader::raw(&[2, 0x42, 0x41]);
         assert_eq!(
             decode_name(&mut reader),
-            Err(TreeError::DataNotAvailable(3, 2))
+            Err(ChaosError::DataNotAvailable(3, 2))
         );
     }
 
@@ -687,23 +649,23 @@ mod tests {
     fn test_decode_symlink() {
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[])),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[0])),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[0, 0])),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[0, 1])),
-            Err(TreeError::DataNotAvailable(2, 0))
+            Err(ChaosError::DataNotAvailable(2, 0))
         );
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[0, 1])),
-            Err(TreeError::DataNotAvailable(2, 0))
+            Err(ChaosError::DataNotAvailable(2, 0))
         );
         assert_eq!(
             decode_symlink(&mut ObjectReader::raw(&[0, 0, 0x42])),
@@ -730,17 +692,17 @@ mod tests {
         let mut reader = ObjectReader::raw(&[]);
         assert_eq!(
             decode_hash(&mut reader),
-            Err(TreeError::DataNotAvailable(DIGEST, 0))
+            Err(ChaosError::DataNotAvailable(DIGEST, 0))
         );
         let mut reader = ObjectReader::raw(&[69; 1]);
         assert_eq!(
             decode_hash(&mut reader),
-            Err(TreeError::DataNotAvailable(DIGEST, 1))
+            Err(ChaosError::DataNotAvailable(DIGEST, 1))
         );
         let mut reader = ObjectReader::raw(&[69; DIGEST - 1]);
         assert_eq!(
             decode_hash(&mut reader),
-            Err(TreeError::DataNotAvailable(DIGEST, DIGEST - 1))
+            Err(ChaosError::DataNotAvailable(DIGEST, DIGEST - 1))
         );
         let mut reader = ObjectReader::raw(&[69; DIGEST]);
         assert_eq!(decode_hash(&mut reader), Ok(Hash::from_bytes([69; DIGEST])));
@@ -751,12 +713,15 @@ mod tests {
         let mut reader = ObjectReader::raw(&[]);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
         for bad_kind in 6..=255 {
             let buf = [bad_kind; 1];
             let mut reader = ObjectReader::raw(&buf);
-            assert_eq!(decode_item(&mut reader), Err(TreeError::ItemKind(bad_kind)));
+            assert_eq!(
+                decode_item(&mut reader),
+                Err(ChaosError::ItemKind(bad_kind))
+            );
         }
 
         for kind in [2, 3, 4] {
@@ -764,13 +729,13 @@ mod tests {
             let mut reader = ObjectReader::raw(&buf);
             assert_eq!(
                 decode_item(&mut reader),
-                Err(TreeError::DataNotAvailable(DIGEST, 0))
+                Err(ChaosError::DataNotAvailable(DIGEST, 0))
             );
             let buf = [kind; DIGEST];
             let mut reader = ObjectReader::raw(&buf);
             assert_eq!(
                 decode_item(&mut reader),
-                Err(TreeError::DataNotAvailable(DIGEST, DIGEST - 1))
+                Err(ChaosError::DataNotAvailable(DIGEST, DIGEST - 1))
             );
         }
 
@@ -778,42 +743,42 @@ mod tests {
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
 
         let buf = [5, 0];
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
 
         let buf = [5, 1];
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(1, 0))
+            Err(ChaosError::DataNotAvailable(1, 0))
         );
 
         let buf = [5, 0, 1, 0x42];
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(2, 1))
+            Err(ChaosError::DataNotAvailable(2, 1))
         );
 
         let buf = [5, 0, 255];
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(256, 0))
+            Err(ChaosError::DataNotAvailable(256, 0))
         );
 
         let buf = [5, 0, 255, 0x42];
         let mut reader = ObjectReader::raw(&buf);
         assert_eq!(
             decode_item(&mut reader),
-            Err(TreeError::DataNotAvailable(256, 1))
+            Err(ChaosError::DataNotAvailable(256, 1))
         );
 
         let buf = [0];
@@ -867,11 +832,11 @@ mod tests {
     fn test_encode_name() {
         let mut buf = Vec::new();
         let mut obj = MutObject::new(Kind::Control, &mut buf);
-        assert_eq!(encode_name("", &mut obj), Err(TreeError::NameLenBounds(0)));
+        assert_eq!(encode_name("", &mut obj), Err(ChaosError::NameLenBounds(0)));
         assert_eq!(obj.remaining(), DATA_MAX_LEN);
         assert_eq!(
             encode_name(&String::from_utf8(vec![65; 257]).unwrap(), &mut obj),
-            Err(TreeError::NameLenBounds(257))
+            Err(ChaosError::NameLenBounds(257))
         );
         assert_eq!(obj.remaining(), DATA_MAX_LEN);
         assert!(encode_name("A", &mut obj).is_ok());
@@ -961,14 +926,14 @@ mod tests {
 
             assert_eq!(
                 reader.take(65).unwrap_err(),
-                TreeError::DataNotAvailable(65, 64)
+                ChaosError::DataNotAvailable(65, 64)
             );
             assert_eq!(reader.buf, &data);
             assert_eq!(reader.remaining(), 64);
 
             assert_eq!(
                 reader.peak(65).unwrap_err(),
-                TreeError::DataNotAvailable(65, 64)
+                ChaosError::DataNotAvailable(65, 64)
             );
             assert_eq!(reader.buf, &data);
             assert_eq!(reader.remaining(), 64);
@@ -979,7 +944,7 @@ mod tests {
 
             assert_eq!(
                 reader.take(49).unwrap_err(),
-                TreeError::DataNotAvailable(49, 48)
+                ChaosError::DataNotAvailable(49, 48)
             );
             assert_eq!(reader.buf, &data[16..]);
             assert_eq!(reader.remaining(), 48);
@@ -992,14 +957,17 @@ mod tests {
 
         {
             let reader = ObjectReader::new(&obj);
-            assert_eq!(reader.finish().unwrap_err(), TreeError::DataNotConsumed(64));
+            assert_eq!(
+                reader.finish().unwrap_err(),
+                ChaosError::DataNotConsumed(64)
+            );
         }
 
         {
             let mut reader = ObjectReader::new(&obj);
             assert_eq!(reader.take(63).unwrap(), &data[..63]);
             assert_eq!(reader.remaining(), 1);
-            assert_eq!(reader.finish().unwrap_err(), TreeError::DataNotConsumed(1));
+            assert_eq!(reader.finish().unwrap_err(), ChaosError::DataNotConsumed(1));
         }
     }
 
@@ -1016,7 +984,7 @@ mod tests {
         // Empty name
         assert_eq!(
             d.insert(String::from(""), Item::EmptyTree).unwrap_err(),
-            TreeError::NameLenBounds(0)
+            ChaosError::NameLenBounds(0)
         );
         assert!(d.map.is_empty());
 
@@ -1024,19 +992,19 @@ mod tests {
         assert_eq!(
             d.insert(String::from_utf8(vec![0x42; 257]).unwrap(), Item::EmptyTree)
                 .unwrap_err(),
-            TreeError::NameLenBounds(257)
+            ChaosError::NameLenBounds(257)
         );
         assert!(d.map.is_empty());
 
         // "." and ".." are now allowed
         assert_eq!(
             d.insert(String::from("."), Item::EmptyTree).unwrap_err(),
-            TreeError::BadName(String::from("."))
+            ChaosError::BadName(String::from("."))
         );
         assert!(d.map.is_empty());
         assert_eq!(
             d.insert(String::from(".."), Item::EmptyTree).unwrap_err(),
-            TreeError::BadName(String::from(".."))
+            ChaosError::BadName(String::from(".."))
         );
         assert!(d.map.is_empty());
 
@@ -1049,7 +1017,7 @@ mod tests {
         // Duplicate of same max length name
         assert_eq!(
             d.insert(bees.clone(), Item::EmptyFile).unwrap_err(),
-            TreeError::DuplicateName(bees.clone(), Item::EmptyFile)
+            ChaosError::DuplicateName(bees.clone(), Item::EmptyFile)
         );
         assert_eq!(d.map.len(), 1);
         assert_eq!(d.map.get(&bees), Some(&Item::EmptyTree));
@@ -1065,7 +1033,7 @@ mod tests {
         // Duplicate of same min length name
         assert_eq!(
             d.insert(b.clone(), Item::EmptyTree).unwrap_err(),
-            TreeError::DuplicateName(b.clone(), Item::EmptyTree)
+            ChaosError::DuplicateName(b.clone(), Item::EmptyTree)
         );
         assert_eq!(d.map.len(), 2);
         assert_eq!(d.map.get(&bees), Some(&Item::EmptyTree));
@@ -1078,7 +1046,7 @@ mod tests {
         {
             let mut buf = Vec::new();
             let mut obj = MutObject::new(Kind::Data, &mut buf);
-            assert_eq!(d.encode_inner(&mut obj), Err(TreeError::EmptyTree));
+            assert_eq!(d.encode_inner(&mut obj), Err(ChaosError::EmptyTree));
         }
         d.insert(String::from("src"), Item::EmptyTree).unwrap();
         {
@@ -1129,7 +1097,7 @@ mod tests {
                 .unwrap()
                 .downcast()
                 .unwrap(),
-            Box::new(TreeError::TreeDepth(too_big))
+            Box::new(ChaosError::TreeDepth(too_big))
         );
         assert_eq!(
             repo.snapshot_inner(&path, too_big)
@@ -1138,7 +1106,7 @@ mod tests {
                 .unwrap()
                 .downcast()
                 .unwrap(),
-            Box::new(TreeError::TreeDepth(too_big))
+            Box::new(ChaosError::TreeDepth(too_big))
         );
     }
 }

@@ -66,6 +66,7 @@
 //! ```
 
 mod always;
+mod errors;
 mod fsutil;
 mod hashing;
 mod object;
@@ -79,8 +80,9 @@ pub use always::{
     BUF_MAX_LEN, BUF_MIN_LEN, DATA_MAX_LEN, DATA_MIN_LEN, DIGEST, HASH_RANGE, HEADER, HEXDIGEST,
     INFO, INFO_RANGE, TREE_MAX_DEPTH, Z32DIGEST,
 };
+pub use errors::ChaosError;
 pub use fsutil::{create_for_append, open_for_append, read_exact_at};
 pub use hashing::{Hash, HexError, Zbase32Error};
-pub use object::{Info, Kind, MutObject, Object, ObjectError, ObjectHeader, finalize_object};
+pub use object::{Info, Kind, MutObject, Object, ObjectHeader, finalize_object};
 pub use store::{ObjectIter, Store};
-pub use tree::{EncodeDecode, Item, MegaData, ObjectReader, Repository, Tree, TreeError};
+pub use tree::{EncodeDecode, Item, MegaData, ObjectReader, Repository, Tree};
