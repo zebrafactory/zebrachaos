@@ -4,13 +4,13 @@ use crate::{Hash, Item, Kind};
 #[derive(Debug, PartialEq)]
 pub enum ChaosError {
     /// Length of full buffer does not match expected value.
-    BufLen,
+    BufLen(usize, usize),
 
     /// Buffer length is outside of range `(BUF_MIN_LEN..=BUF_MAX_LEN)`.
-    BufLenBounds,
+    BufLenBounds(usize),
 
     /// Bytes needed for header are not available in buffer.
-    HeaderLen,
+    HeaderLen(usize),
 
     /// Length of object data does not match expected value.
     DataLen,
