@@ -39,25 +39,35 @@ fn test_store_load_kind() {
     let obj = obj.finalize().unwrap();
     let hash = *obj.header().hash();
 
-    assert!(store.load_kind(Kind::Data, &hash, &mut vec![]).is_none());
-    assert!(
-        store
-            .load_kind(Kind::MegaData, &hash, &mut vec![])
-            .is_none()
-    );
-    store.save(&obj).unwrap();
-
-    let obj = store
-        .load_kind(Kind::Data, &hash, &mut buf)
-        .unwrap()
-        .unwrap();
-    assert_eq!(obj.as_data(), b"hello, world");
-    assert_eq!(obj.header().try_kind().unwrap(), Kind::Data);
-
     assert_eq!(
         store
-            .load_kind(Kind::MegaData, &hash, &mut buf)
+            .load_kind(&hash, Kind::Data, &mut Vec::new())
+            .unwrap_err()
+            .into_inner()
             .unwrap()
+            .downcast()
+            .unwrap(),
+        Box::new(ChaosError::ObjectNotFound(hash.clone()))
+    );
+    assert_eq!(
+        store
+            .load_kind(&hash, Kind::MegaData, &mut Vec::new())
+            .unwrap_err()
+            .into_inner()
+            .unwrap()
+            .downcast()
+            .unwrap(),
+        Box::new(ChaosError::ObjectNotFound(hash.clone()))
+    );
+
+    store.save(&obj).unwrap();
+
+    let obj = store.load_kind(&hash, Kind::Data, &mut buf).unwrap();
+    assert_eq!(obj.as_data(), b"hello, world");
+    assert_eq!(obj.header().try_kind().unwrap(), Kind::Data);
+    assert_eq!(
+        store
+            .load_kind(&hash, Kind::MegaData, &mut buf)
             .unwrap_err()
             .into_inner()
             .unwrap()

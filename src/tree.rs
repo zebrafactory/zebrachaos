@@ -409,14 +409,8 @@ impl Repository {
                     for leaf_hash in mega_data.as_vec() {
                         // FIXME: probably should add a depth counter to MegaData. Also, currently we only
                         // support MegaData trees 1-deep.
-                        if let Some(result) =
-                            self.store.load_kind(Kind::Data, leaf_hash, &mut self.buf)
-                        {
-                            let obj = result?;
-                            file.write_all(obj.as_data())?;
-                        } else {
-                            return Err(ChaosError::ObjectNotFound(*leaf_hash).into());
-                        }
+                        let obj = self.store.load_kind(leaf_hash, Kind::Data, &mut self.buf)?;
+                        file.write_all(obj.as_data())?;
                     }
                     Ok(file)
                 }
@@ -456,14 +450,10 @@ impl Repository {
     }
 
     fn load_directory(&mut self, hash: &Hash) -> io::Result<Tree> {
-        if let Some(result) = self.store.load_kind(Kind::Tree, hash, &mut self.buf) {
-            let obj = result?;
-            match Tree::decode(&obj) {
-                Ok(dir) => Ok(dir),
-                Err(tree_err) => Err(tree_err.into()),
-            }
-        } else {
-            Err(ChaosError::ObjectNotFound(*hash).into())
+        let obj = self.store.load_kind(hash, Kind::Tree, &mut self.buf)?;
+        match Tree::decode(&obj) {
+            Ok(tree) => Ok(tree),
+            Err(chaos_err) => Err(chaos_err.into()),
         }
     }
 

@@ -1,5 +1,5 @@
 use crate::{
-    HEADER, Hash, Info, Kind, Object, ObjectHeader, create_for_append, open_for_append,
+    ChaosError, HEADER, Hash, Info, Kind, Object, ObjectHeader, create_for_append, open_for_append,
     read_exact_at,
 };
 use std::collections::HashMap;
@@ -233,22 +233,21 @@ impl Store {
         }
     }
 
-    /// Load object into buffer, error if kind does not match expectation.
     pub fn load_kind<'a>(
         &self,
-        kind: Kind,
         hash: &Hash,
+        kind: Kind,
         buf: &'a mut Vec<u8>,
-    ) -> Option<io::Result<Object<'a>>> {
-        match self.load(hash, buf) {
-            Some(result) => match result {
-                Ok(obj) => match obj.header().check_kind(kind) {
-                    Ok(_) => Some(Ok(obj)),
-                    Err(obj_err) => Some(Err(obj_err.into())),
-                },
-                Err(err) => Some(Err(err)),
-            },
-            None => None,
+    ) -> io::Result<Object<'a>> {
+        if let Some(entry) = self.map.get(hash) {
+            buf.resize(entry.info.buf_len(), 0);
+            read_exact_at(&self.file, buf, entry.offset)?;
+            match Object::validate_with_expected_hash_and_kind(buf, hash, kind) {
+                Ok(obj) => Ok(obj),
+                Err(chaos_err) => Err(chaos_err.into()),
+            }
+        } else {
+            Err(ChaosError::ObjectNotFound(*hash).into())
         }
     }
 }
