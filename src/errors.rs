@@ -36,7 +36,6 @@ pub enum ChaosError {
     DuplicateName(String, Item),
     ItemKind(u8),
     EmptyTree,
-    TreeCapacityExceeded,
     DataNotAvailable(usize, usize),
     DataNotConsumed(usize),
     ObjectNotFound(Hash),

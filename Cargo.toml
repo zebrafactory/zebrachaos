@@ -2,7 +2,7 @@
 name = "zf-zebrachaos"
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.100.1"
 description = """
 🦓 🤪 ZebraChaos is a Content Hash Addressable Object Store. It's a lot like Git.
 """
@@ -14,7 +14,7 @@ keywords = ["awesomeness"]
 categories = ["cryptography", "filesystem"]
 
 [dependencies]
-arrayvec = "0.7.8"
+arrayvec = "0.7.9"
 blake2 = "0.11.0"
 subtle = "2.6.1"
 
