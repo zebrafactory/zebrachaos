@@ -204,6 +204,31 @@ impl<'a> ObjectReader<'a> {
     }
 }
 
+pub trait EncodeDecode {
+    const KIND: Kind;
+
+    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError>;
+
+    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError>
+    where
+        Self: Sized;
+
+    fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, ChaosError> {
+        let mut obj = MutObject::new(Self::KIND, buf);
+        self.encode_inner(&mut obj)?;
+        Ok(obj.finalize().unwrap())
+    }
+
+    fn decode(obj: &Object) -> Result<Self, ChaosError>
+    where
+        Self: Sized,
+    {
+        obj.header().check_kind(Self::KIND)?;
+        let mut reader = ObjectReader::new(obj);
+        Self::decode_inner(&mut reader)
+    }
+}
+
 /// A list of hashes pointing to other [Kind::Data] or [Kind::MegaData] objects.
 #[derive(Debug)]
 pub struct MegaData {
@@ -320,35 +345,6 @@ impl EncodeDecode for Tree {
             directory.insert(name, item)?;
         }
         Ok(directory)
-    }
-}
-
-pub trait EncodeDecode {
-    const KIND: Kind;
-
-    fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError>;
-
-    fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError>
-    where
-        Self: Sized;
-
-    fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, ChaosError> {
-        let mut obj = MutObject::new(Self::KIND, buf);
-        self.encode_inner(&mut obj)?;
-        Ok(obj.finalize().unwrap())
-    }
-
-    fn decode(obj: &Object) -> Result<Self, ChaosError>
-    where
-        Self: Sized,
-    {
-        match obj.header().check_kind(Self::KIND) {
-            Ok(_) => {
-                let mut reader = ObjectReader::new(obj);
-                Self::decode_inner(&mut reader)
-            }
-            Err(obj_err) => Err(obj_err.into()),
-        }
     }
 }
 
