@@ -216,7 +216,7 @@ pub trait EncodeDecode {
     fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, ChaosError> {
         let mut obj = MutObject::new(Self::KIND, buf);
         self.encode_inner(&mut obj)?;
-        Ok(obj.finalize().unwrap())
+        obj.finalize()
     }
 
     fn decode(obj: &Object) -> Result<Self, ChaosError>
@@ -348,22 +348,32 @@ impl EncodeDecode for Tree {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Commit {
-    previous_commit: Option<Hash>,
-    tree_hash: Hash,
-    msg: String,
+    pub tree: Hash,
+    pub previous: Hash,
+    //msg: String,
+}
+
+impl Commit {
+    pub fn new(tree: Hash, previous: Hash) -> Self {
+        Self { tree, previous }
+    }
 }
 
 impl EncodeDecode for Commit {
     const KIND: Kind = Kind::Commit;
 
     fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError> {
+        obj.try_extend_from_slice(self.tree.as_bytes())?;
+        obj.try_extend_from_slice(self.previous.as_bytes())?;
         Ok(())
     }
 
     fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError> {
-        Err(ChaosError::NameLenBounds(0))
+        let tree = decode_hash(reader)?;
+        let previous = decode_hash(reader)?;
+        Ok(Self::new(tree, previous))
     }
 }
 
@@ -409,7 +419,8 @@ impl Repository {
                 }
                 Ok(file)
             }
-            _ => panic!("oh no"),
+            Ok(_) => panic!("oh no"),
+            Err(chaos_err) => Err(chaos_err.into()),
         }
     }
 
@@ -1051,6 +1062,17 @@ mod tests {
                 b"\x08REAMDE.md\x01\x02foo\x05\x00\x03bars\x02src\x00"
             );
         }
+    }
+
+    #[test]
+    fn test_commit_roundtrip() {
+        let tree = random_hash();
+        let previous = random_hash();
+        let commit = Commit::new(tree, previous);
+        let mut buf = Vec::new();
+        let obj = commit.encode(&mut buf).unwrap();
+        let commit2 = Commit::decode(&obj).unwrap();
+        assert_eq!(commit, commit2);
     }
 
     #[test]

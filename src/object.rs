@@ -145,18 +145,6 @@ impl ObjectHeader {
         }
     }
 
-    /// Internally validate object and then check that hash and kind match expected external values.
-    pub fn validate_object_with_expected_hash_and_kind<'a>(
-        self,
-        buf: &'a [u8],
-        hash: &Hash,
-        kind: Kind,
-    ) -> Result<Object<'a>, ChaosError> {
-        let obj = self.validate_object_with_expected_hash(buf, hash)?;
-        obj.header().check_kind(kind)?;
-        Ok(obj)
-    }
-
     /// Valadite object data against this header.
     pub fn verify(self, data: &[u8]) -> Result<ObjectHeader, ChaosError> {
         if self.data_len() != data.len() {
@@ -255,16 +243,6 @@ impl<'a> Object<'a> {
     pub fn validate_with_expected_hash(buf: &'a [u8], hash: &Hash) -> Result<Self, ChaosError> {
         let header = ObjectHeader::read_from_buf(buf)?;
         header.validate_object_with_expected_hash(buf, hash)
-    }
-
-    /// Internally validate object and ensure its in-buffer hash and kind match expected values.
-    pub fn validate_with_expected_hash_and_kind(
-        buf: &'a [u8],
-        hash: &Hash,
-        kind: Kind,
-    ) -> Result<Self, ChaosError> {
-        let header = ObjectHeader::read_from_buf(buf)?;
-        header.validate_object_with_expected_hash_and_kind(buf, hash, kind)
     }
 
     /// Consume instance and return header.

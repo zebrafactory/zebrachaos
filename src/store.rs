@@ -236,15 +236,10 @@ impl Store {
         kind: Kind,
         buf: &'a mut Vec<u8>,
     ) -> io::Result<Object<'a>> {
-        if let Some(entry) = self.map.get(hash) {
-            buf.resize(entry.info.buf_len(), 0);
-            read_exact_at(&self.file, buf, entry.offset)?;
-            match Object::validate_with_expected_hash_and_kind(buf, hash, kind) {
-                Ok(obj) => Ok(obj),
-                Err(chaos_err) => Err(chaos_err.into()),
-            }
-        } else {
-            Err(ChaosError::ObjectNotFound(*hash).into())
+        let obj = self.load(hash, buf)?;
+        match obj.header().check_kind(kind) {
+            Ok(_) => Ok(obj),
+            Err(chaos_err) => Err(chaos_err.into()),
         }
     }
 }
