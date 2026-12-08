@@ -393,31 +393,27 @@ impl Repository {
     }
 
     fn restore_file(&mut self, hash: &Hash, path: &Path) -> io::Result<File> {
-        if let Some(result) = self.store.load(hash, &mut self.buf) {
-            let obj = result?;
-            let mut file = create_for_append(path)?;
-            match obj.header().try_kind() {
-                Ok(Kind::Data) => {
-                    file.write_all(obj.as_data())?;
-                    Ok(file)
-                }
-                Ok(Kind::MegaData) => {
-                    let mega_data = match MegaData::decode(&obj) {
-                        Ok(mega_data) => mega_data,
-                        Err(tree_err) => return Err(tree_err.into()),
-                    };
-                    for leaf_hash in mega_data.as_vec() {
-                        // FIXME: probably should add a depth counter to MegaData. Also, currently we only
-                        // support MegaData trees 1-deep.
-                        let obj = self.store.load_kind(leaf_hash, Kind::Data, &mut self.buf)?;
-                        file.write_all(obj.as_data())?;
-                    }
-                    Ok(file)
-                }
-                _ => panic!("oh no"),
+        let obj = self.store.load(hash, &mut self.buf)?;
+        let mut file = create_for_append(path)?;
+        match obj.header().try_kind() {
+            Ok(Kind::Data) => {
+                file.write_all(obj.as_data())?;
+                Ok(file)
             }
-        } else {
-            Err(ChaosError::ObjectNotFound(*hash).into())
+            Ok(Kind::MegaData) => {
+                let mega_data = match MegaData::decode(&obj) {
+                    Ok(mega_data) => mega_data,
+                    Err(tree_err) => return Err(tree_err.into()),
+                };
+                for leaf_hash in mega_data.as_vec() {
+                    // FIXME: probably should add a depth counter to MegaData. Also, currently we only
+                    // support MegaData trees 1-deep.
+                    let obj = self.store.load_kind(leaf_hash, Kind::Data, &mut self.buf)?;
+                    file.write_all(obj.as_data())?;
+                }
+                Ok(file)
+            }
+            _ => panic!("oh no"),
         }
     }
 

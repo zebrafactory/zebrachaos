@@ -46,7 +46,7 @@
 //!
 //! // Reopen the store load the same object like this:
 //! let mut store = Store::open(&filename).unwrap();
-//! let obj = store.load(&file_hash, &mut buf).unwrap().unwrap();
+//! let obj = store.load(&file_hash, &mut buf).unwrap();
 //! assert_eq!(obj.as_data(), b"hello, world");
 //! assert_eq!(obj.header().try_kind().unwrap(), Kind::Data);
 //!

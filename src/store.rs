@@ -129,7 +129,7 @@ impl Entry {
 ///
 /// // Reopen the store load the same object like this:
 /// let mut store = Store::open(&filename).unwrap();
-/// let obj = store.load(&hash, &mut buf).unwrap().unwrap();
+/// let obj = store.load(&hash, &mut buf).unwrap();
 /// assert_eq!(obj.as_data(), b"hello, world");
 /// assert_eq!(obj.header().try_kind().unwrap(), Kind::Data);
 /// ```
@@ -217,19 +217,16 @@ impl Store {
     }
 
     /// Load object into buffer, verifying on read.
-    pub fn load<'a>(&self, hash: &Hash, buf: &'a mut Vec<u8>) -> Option<io::Result<Object<'a>>> {
-        match self.map.get(hash) {
-            Some(entry) => {
-                buf.resize(entry.info.buf_len(), 0);
-                match read_exact_at(&self.file, buf, entry.offset) {
-                    Ok(_) => match Object::validate_with_expected_hash(buf, hash) {
-                        Ok(obj) => Some(Ok(obj)),
-                        Err(obj_err) => Some(Err(obj_err.into())),
-                    },
-                    Err(err) => Some(Err(err)),
-                }
+    pub fn load<'a>(&self, hash: &Hash, buf: &'a mut Vec<u8>) -> io::Result<Object<'a>> {
+        if let Some(entry) = self.map.get(hash) {
+            buf.resize(entry.info.buf_len(), 0);
+            read_exact_at(&self.file, buf, entry.offset)?;
+            match Object::validate_with_expected_hash(buf, hash) {
+                Ok(obj) => Ok(obj),
+                Err(chaos_err) => Err(chaos_err.into()),
             }
-            None => None,
+        } else {
+            Err(ChaosError::ObjectNotFound(*hash).into())
         }
     }
 
@@ -576,7 +573,7 @@ mod tests {
         let store = Store::open(&filename).unwrap();
         assert_eq!(store.map.len(), count);
         for hash in &hashlist {
-            let obj = store.load(hash, &mut buf).unwrap().unwrap();
+            let obj = store.load(hash, &mut buf).unwrap();
             assert_eq!(obj.header().hash(), hash);
         }
     }
@@ -596,14 +593,23 @@ mod tests {
         }
         assert!(store.map.is_empty());
         for hash in &hashlist {
-            assert!(store.load(&hash, &mut buf).is_none());
+            assert_eq!(
+                store
+                    .load(&hash, &mut buf)
+                    .unwrap_err()
+                    .into_inner()
+                    .unwrap()
+                    .downcast()
+                    .unwrap(),
+                Box::new(ChaosError::ObjectNotFound(*hash))
+            );
         }
         assert!(store.reindex().is_ok());
         assert_eq!(store.map.len(), count);
         assert_eq!(store.file.stream_position().unwrap(), store.offset);
         for hash in &hashlist {
             assert!(store.map.contains_key(hash));
-            assert!(store.load(&hash, &mut buf).unwrap().is_ok());
+            assert!(store.load(&hash, &mut buf).is_ok());
         }
     }
 
@@ -626,7 +632,7 @@ mod tests {
             assert!(store.contains(&hash));
             buf.clear();
             {
-                let obj = store.load(&hash, &mut buf).unwrap().unwrap();
+                let obj = store.load(&hash, &mut buf).unwrap();
                 assert_eq!(obj.header().hash(), &hash);
             }
             assert_eq!(hash, Hash::compute(&buf[DIGEST..]));
@@ -636,11 +642,11 @@ mod tests {
         assert_eq!(store.file.stream_position().unwrap(), store.offset);
 
         for hash in &hashlist {
-            let obj = store.load(hash, &mut buf).unwrap().unwrap();
+            let obj = store.load(hash, &mut buf).unwrap();
             assert_eq!(hash, &Hash::compute(&obj.as_buf()[DIGEST..]));
         }
         for hash in store.map.keys() {
-            let obj = store.load(hash, &mut buf).unwrap().unwrap();
+            let obj = store.load(hash, &mut buf).unwrap();
             assert_eq!(hash, &Hash::compute(&obj.as_buf()[DIGEST..]));
         }
 
@@ -650,11 +656,11 @@ mod tests {
         assert_eq!(store.map.len(), count);
         assert_eq!(store.file.stream_position().unwrap(), store.offset);
         for hash in &hashlist {
-            let obj = store.load(hash, &mut buf).unwrap().unwrap();
+            let obj = store.load(hash, &mut buf).unwrap();
             assert_eq!(hash, &Hash::compute(&obj.as_buf()[DIGEST..]));
         }
         for hash in store.map.keys() {
-            let obj = store.load(hash, &mut buf).unwrap().unwrap();
+            let obj = store.load(hash, &mut buf).unwrap();
             assert_eq!(hash, &Hash::compute(&obj.as_buf()[DIGEST..]));
         }
     }
@@ -670,7 +676,7 @@ mod tests {
             let obj = Object::validate_with_expected_hash(&buf, &hash).unwrap();
             store.save(&obj).unwrap();
         }
-        store.load(&hash, &mut buf).unwrap().unwrap();
+        store.load(&hash, &mut buf).unwrap();
         let entry = *store.map.get(&hash).unwrap();
         for bad_hash in HashBitFlipper::new(&hash) {
             store.map.clear();
@@ -678,7 +684,6 @@ mod tests {
             assert_eq!(
                 store
                     .load(&bad_hash, &mut buf)
-                    .unwrap()
                     .unwrap_err()
                     .into_inner()
                     .unwrap()
