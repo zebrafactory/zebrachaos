@@ -1,5 +1,4 @@
 use crate::{ChaosError, Hash, always::*};
-use std::io;
 
 /// Each object has a "kind" byte.
 #[derive(Debug, PartialEq)]
@@ -122,7 +121,10 @@ impl ObjectHeader {
         if self.buf_len() != buf.len() {
             Err(ChaosError::BufLen(self.buf_len(), buf.len()))
         } else if self.hash != Hash::compute(&buf[DIGEST..]) {
-            Err(ChaosError::Content)
+            Err(ChaosError::Content(
+                Hash::from_bytes([0; DIGEST]),
+                Hash::from_bytes([0; DIGEST]),
+            ))
         } else {
             Ok(Object { header: self, buf })
         }
@@ -139,7 +141,10 @@ impl ObjectHeader {
     ) -> Result<Object<'a>, ChaosError> {
         let obj = self.validate_object(buf)?;
         if obj.header().hash() != hash {
-            Err(ChaosError::Hash)
+            Err(ChaosError::Hash(
+                Hash::from_bytes([0; DIGEST]),
+                Hash::from_bytes([0; DIGEST]),
+            ))
         } else {
             Ok(obj)
         }
@@ -150,7 +155,10 @@ impl ObjectHeader {
         if self.data_len() != data.len() {
             Err(ChaosError::DataLen(self.data_len(), data.len()))
         } else if self.hash != Hash::compute_with_info(self.info.value, data) {
-            Err(ChaosError::Content)
+            Err(ChaosError::Content(
+                Hash::from_bytes([0; DIGEST]),
+                Hash::from_bytes([0; DIGEST]),
+            ))
         } else {
             Ok(self)
         }
@@ -518,7 +526,7 @@ mod tests {
                 header
                     .validate_object_with_expected_hash(&buf, &bad)
                     .unwrap_err(),
-                ChaosError::Hash
+                ChaosError::Hash(Hash::from_bytes([0; DIGEST]), Hash::from_bytes([0; DIGEST]))
             );
         }
     }

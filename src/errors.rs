@@ -25,10 +25,10 @@ pub enum ChaosError {
     DataCapacity(usize, usize),
 
     /// Computed content hash does not match hash in framing header.
-    Content,
+    Content(Hash, Hash),
 
     /// Hash in framing header does not match hash in index.
-    Hash,
+    Hash(Hash, Hash),
 
     /// Invalid Kind.
     Kind(u8),
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn test_chaoserror_display_fmt() {
-        let err = ChaosError::Content;
-        assert_eq!(format!("{err}"), "ChaosError::Content");
+        let err = ChaosError::EmptyData;
+        assert_eq!(format!("{err}"), "ChaosError::EmptyData");
     }
 }

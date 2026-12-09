@@ -85,4 +85,4 @@ pub use fsutil::{create_for_append, open_for_append, read_exact_at};
 pub use hashing::{Hash, HexError, Zbase32Error};
 pub use object::{Info, Kind, MutObject, Object, ObjectHeader, finalize_object};
 pub use store::{ObjectIter, Store};
-pub use tree::{EncodeDecode, Item, MegaData, ObjectReader, Repository, Tree};
+pub use tree::{Commit, EncodeDecode, Item, MegaData, ObjectReader, Repository, Tree};

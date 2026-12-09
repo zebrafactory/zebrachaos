@@ -353,7 +353,10 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ChaosError::Content)
+                Box::new(ChaosError::Content(
+                    Hash::from_bytes([0; DIGEST]),
+                    Hash::from_bytes([0; DIGEST])
+                ))
             );
             assert!(iter.is_closed);
         }
@@ -514,7 +517,10 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ChaosError::Content)
+                Box::new(ChaosError::Content(
+                    Hash::from_bytes([0; DIGEST]),
+                    Hash::from_bytes([0; DIGEST])
+                ))
             );
             assert!(iter.is_closed);
             assert!(iter.next().is_none());
@@ -684,7 +690,10 @@ mod tests {
                     .unwrap()
                     .downcast()
                     .unwrap(),
-                Box::new(ChaosError::Hash)
+                Box::new(ChaosError::Hash(
+                    Hash::from_bytes([0; DIGEST]),
+                    Hash::from_bytes([0; DIGEST])
+                ))
             );
         }
     }
