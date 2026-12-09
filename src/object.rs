@@ -55,7 +55,7 @@ impl Info {
     /// Build info.
     pub fn build(size: usize, kind: u8) -> Result<Self, ChaosError> {
         if !(1..=DATA_MAX_LEN).contains(&size) {
-            Err(ChaosError::DataLenBounds)
+            Err(ChaosError::DataLenBounds(size))
         } else {
             let value = (size - 1) as u32 | (kind as u32) << 24;
             Ok(Self { value })
@@ -148,7 +148,7 @@ impl ObjectHeader {
     /// Valadite object data against this header.
     pub fn verify(self, data: &[u8]) -> Result<Self, ChaosError> {
         if self.data_len() != data.len() {
-            Err(ChaosError::DataLen)
+            Err(ChaosError::DataLen(self.data_len(), data.len()))
         } else if self.hash != Hash::compute_with_info(self.info.value, data) {
             Err(ChaosError::Content)
         } else {
@@ -316,8 +316,10 @@ impl<'a> MutObject<'a> {
     /// the buffer, the buffer remainins unmodified and an [ChaosError::DataLenBounds]
     /// `Err()` is returned.
     pub fn try_extend_from_slice(&mut self, data: &[u8]) -> Result<(), ChaosError> {
-        if data.is_empty() || data.len() > self.remaining() {
-            Err(ChaosError::DataLenBounds)
+        if data.is_empty() {
+            Err(ChaosError::EmptyData)
+        } else if data.len() > self.remaining() {
+            Err(ChaosError::DataCapacity(data.len(), self.remaining()))
         } else {
             self.buf.extend_from_slice(data);
             Ok(())
@@ -329,11 +331,11 @@ impl<'a> MutObject<'a> {
     /// This will never extend the buffer past its allowed size.  It is not an error for this
     /// method to append zero bytes when the buffer is already full, in which case `Ok(0)` is returned.
     ///
-    /// However, it is an error if `data` is empty, in which case an [ChaosError::DataLenBounds]
+    /// However, it is an error if `data` is empty, in which case a [ChaosError::EmptyData]
     /// `Err()` is returned.
     pub fn bound_extend_from_slice(&mut self, data: &[u8]) -> Result<usize, ChaosError> {
         if data.is_empty() {
-            Err(ChaosError::DataLenBounds)
+            Err(ChaosError::EmptyData)
         } else {
             let n = core::cmp::min(data.len(), self.remaining());
             self.buf.extend_from_slice(&data[..n]);
@@ -375,10 +377,16 @@ mod tests {
 
     #[test]
     fn test_objectheader_build() {
-        assert_eq!(ObjectHeader::build(0, &[]), Err(ChaosError::DataLenBounds));
+        assert_eq!(
+            ObjectHeader::build(0, &[]),
+            Err(ChaosError::DataLenBounds(0))
+        );
         let mut buf = Vec::with_capacity(DATA_MAX_LEN + 1);
         buf.resize(DATA_MAX_LEN + 1, 0);
-        assert_eq!(ObjectHeader::build(0, &buf), Err(ChaosError::DataLenBounds));
+        assert_eq!(
+            ObjectHeader::build(0, &buf),
+            Err(ChaosError::DataLenBounds(16777217))
+        );
 
         // buf.len() == DATA_MAX_LEN, kind == 0
         buf.resize(DATA_MAX_LEN, 0);
@@ -676,7 +684,7 @@ mod tests {
         let mut data = Vec::with_capacity(DATA_MAX_LEN);
         assert_eq!(
             obj.try_extend_from_slice(&data).unwrap_err(),
-            ChaosError::DataLenBounds
+            ChaosError::EmptyData
         );
         assert_eq!(obj.remaining(), DATA_MAX_LEN);
 
@@ -697,7 +705,7 @@ mod tests {
         assert_eq!(data.len(), 1);
         assert_eq!(
             obj.try_extend_from_slice(&data).unwrap_err(),
-            ChaosError::DataLenBounds
+            ChaosError::DataCapacity(1, 0)
         );
         assert_eq!(obj.buf, &vec![0; BUF_MAX_LEN]);
         assert_eq!(obj.remaining(), 0);
@@ -710,7 +718,7 @@ mod tests {
         let mut obj = MutObject::new(Kind::Control, &mut buf);
         assert_eq!(
             obj.bound_extend_from_slice(&[]).unwrap_err(),
-            ChaosError::DataLenBounds
+            ChaosError::EmptyData
         );
     }
 
@@ -743,7 +751,7 @@ mod tests {
         // But after all of this, should still be an error to append empty data
         assert_eq!(
             obj.bound_extend_from_slice(&[]).unwrap_err(),
-            ChaosError::DataLenBounds
+            ChaosError::EmptyData
         );
     }
 

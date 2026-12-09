@@ -2,16 +2,19 @@ use zf_zebrachaos::{ChaosError, DATA_MAX_LEN, HEADER, Info};
 
 #[test]
 fn test_info() {
-    assert_eq!(Info::build(0, 0).unwrap_err(), ChaosError::DataLenBounds);
-    assert_eq!(Info::build(0, 255).unwrap_err(), ChaosError::DataLenBounds);
+    assert_eq!(Info::build(0, 0).unwrap_err(), ChaosError::DataLenBounds(0));
+    assert_eq!(
+        Info::build(0, 255).unwrap_err(),
+        ChaosError::DataLenBounds(0)
+    );
     assert_eq!(
         Info::build(DATA_MAX_LEN + 1, 0).unwrap_err(),
-        ChaosError::DataLenBounds
+        ChaosError::DataLenBounds(16777217)
     );
 
     assert_eq!(
         Info::build(DATA_MAX_LEN + 1, 255).unwrap_err(),
-        ChaosError::DataLenBounds
+        ChaosError::DataLenBounds(16777217)
     );
 
     let info = Info::build(1, 0).unwrap();

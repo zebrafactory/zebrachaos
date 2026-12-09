@@ -12,11 +12,17 @@ pub enum ChaosError {
     /// Bytes needed for header are not available in buffer.
     HeaderLen(usize),
 
-    /// Length of object data does not match expected value.
-    DataLen,
+    /// Length of object data does not match expected value (FIXME: REMOVE)
+    DataLen(usize, usize),
 
-    /// Length of object data is zero or greater than `DATA_MAX_LEN`.
-    DataLenBounds,
+    /// Length of object data is zero or greater than `DATA_MAX_LEN` (FIXME: REMOVE).
+    DataLenBounds(usize),
+
+    /// Trying to extend a MutObject with empty data
+    EmptyData,
+
+    /// Not enough room in a [MutObject](crate::MutObject].
+    DataCapacity(usize, usize),
 
     /// Computed content hash does not match hash in framing header.
     Content,
