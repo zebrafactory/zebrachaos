@@ -21,7 +21,7 @@ pub enum ChaosError {
     /// Trying to extend a MutObject with empty data
     EmptyData,
 
-    /// Not enough room in a [MutObject](crate::MutObject].
+    /// Not enough room in a mutable object.
     DataCapacity(usize, usize),
 
     /// Computed content hash does not match hash in framing header.
@@ -36,12 +36,17 @@ pub enum ChaosError {
     /// Kind is not the kind that was called for.
     ExpectedKind(Kind, Kind),
 
+    /// Length of a directory item name is out of range `1..=256`.
     NameLenBounds(usize),
+
+    /// Directory item name is not valid UTF-8.
     NameUtf8(std::string::FromUtf8Error),
     BadName(String),
     DuplicateName(String, Item),
     ItemKind(u8),
     EmptyTree,
+
+    /// Less data than expected was available when decoding an object.
     DataNotAvailable(usize, usize),
     DataNotConsumed(usize),
     ObjectNotFound(Hash),

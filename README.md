@@ -28,7 +28,7 @@ this means arbitrarily large files can be addressed while maintaining a 16 MiB v
 
 ## Roadmap
 
-- [ ] MVP for saving/loading objects, and encoding/decoding filesystem trees
+- [X] MVP for saving/loading objects, and encoding/decoding filesystem trees (0.1.0)
 
 - [ ] FUSE driver for mounting by hash a read-only, verify-on-read file system
 
