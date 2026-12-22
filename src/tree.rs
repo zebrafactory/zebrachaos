@@ -205,7 +205,7 @@ impl<'a> ObjectReader<'a> {
     }
 }
 
-/// Comman trait for encoding and decoding specific types of objects.
+/// Trait to abstract encoding and decoding of different kinds of objects.
 pub trait EncodeDecode {
     /// The object's Kind value.
     const KIND: Kind;

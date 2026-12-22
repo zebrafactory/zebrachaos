@@ -18,7 +18,7 @@ pub enum ChaosError {
     /// Length of object data is zero or greater than `DATA_MAX_LEN` (FIXME: REMOVE).
     DataLenBounds(usize),
 
-    /// Trying to extend a MutObject with empty data
+    /// Trying to extend a MutObject with empty data.
     EmptyData,
 
     /// Not enough room in a mutable object.
@@ -30,7 +30,7 @@ pub enum ChaosError {
     /// Hash in framing header does not match hash in index.
     Hash(Hash, Hash),
 
-    /// Invalid Kind.
+    /// Unsupported kind.
     Kind(u8),
 
     /// Kind is not the kind that was called for.
