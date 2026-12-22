@@ -184,14 +184,17 @@ impl Store {
         Ok(())
     }
 
+    /// Number of objects in this store.
     pub fn count(&self) -> usize {
         self.map.len()
     }
 
+    /// Total amount of object data store.
     pub fn data_total(&self) -> u64 {
         self.offset - (self.map.len() * HEADER) as u64
     }
 
+    /// Total data store (object headers plus object data).
     pub fn total(&self) -> u64 {
         self.offset
     }
@@ -230,6 +233,7 @@ impl Store {
         }
     }
 
+    /// Load object into buffer, verifying on read, then check object kind.
     pub fn load_kind<'a>(
         &self,
         hash: &Hash,

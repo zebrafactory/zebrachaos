@@ -41,15 +41,29 @@ pub enum ChaosError {
 
     /// Directory item name is not valid UTF-8.
     NameUtf8(std::string::FromUtf8Error),
+
+    /// Name not allowed in tree.
     BadName(String),
+
+    /// Name already exists in tree.
     DuplicateName(String, Item),
+
+    /// Object has an unsupported Kind.
     ItemKind(u8),
+
+    /// Trying to serialized an empty tree.
     EmptyTree,
 
     /// Less data than expected was available when decoding an object.
     DataNotAvailable(usize, usize),
+
+    /// Not all object data was consumed when decoding an object.
     DataNotConsumed(usize),
+
+    /// Object is not avaiable in store.
     ObjectNotFound(Hash),
+
+    /// Max tree depth exceeded.
     TreeDepth(usize),
 }
 

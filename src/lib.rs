@@ -1,5 +1,9 @@
-#![forbid(unsafe_code, unused_must_use, rustdoc::broken_intra_doc_links)]
-//#![warn(missing_docs)]
+#![forbid(
+    unsafe_code,
+    unused_must_use,
+    missing_docs,
+    rustdoc::broken_intra_doc_links
+)]
 #![cfg_attr(
     all(windows, feature = "nightly"),
     feature(seek_read_exact_seek_write_all)

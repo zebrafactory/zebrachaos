@@ -194,6 +194,7 @@ impl ObjectHeader {
         Kind::try_from(self.info.kind())
     }
 
+    /// Return an error if object kind does not match expected value.
     pub fn check_kind(&self, kind: Kind) -> Result<(), ChaosError> {
         match self.try_kind() {
             Ok(k) if k == kind => Ok(()),

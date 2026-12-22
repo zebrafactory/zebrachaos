@@ -38,6 +38,7 @@ pub enum Item {
 }
 
 impl Item {
+    /// Return `u8` used to represent a specific variant.
     pub fn kind_byte(&self) -> u8 {
         match self {
             Self::EmptyTree => 0,
@@ -204,21 +205,27 @@ impl<'a> ObjectReader<'a> {
     }
 }
 
+/// Comman trait for encoding and decoding specific types of objects.
 pub trait EncodeDecode {
+    /// The object's Kind value.
     const KIND: Kind;
 
+    /// Inner encoding to be implemented.
     fn encode_inner(&self, obj: &mut MutObject) -> Result<(), ChaosError>;
 
+    /// Inner decoding to be implemented.
     fn decode_inner(reader: &mut ObjectReader) -> Result<Self, ChaosError>
     where
         Self: Sized;
 
+    /// Encode and object into a buffer.
     fn encode<'a>(&self, buf: &'a mut Vec<u8>) -> Result<Object<'a>, ChaosError> {
         let mut obj = MutObject::new(Self::KIND, buf);
         self.encode_inner(&mut obj)?;
         obj.finalize()
     }
 
+    /// Decode a validated object.
     fn decode(obj: &Object) -> Result<Self, ChaosError>
     where
         Self: Sized,
@@ -236,14 +243,17 @@ pub struct MegaData {
 }
 
 impl MegaData {
+    /// Create a new, empty mega_data struct.
     pub fn new() -> Self {
         Self { leaves: Vec::new() }
     }
 
+    /// Refrence to `Vec<Hash>`.
     pub fn as_vec(&self) -> &Vec<Hash> {
         &self.leaves
     }
 
+    /// Add another leaf.
     pub fn push(&mut self, hash: Hash) {
         self.leaves.push(hash);
     }
@@ -297,16 +307,19 @@ impl Default for Tree {
 }
 
 impl Tree {
+    /// Create a new, empty tree.
     pub fn new() -> Self {
         Self {
             map: HashMap::new(),
         }
     }
 
+    /// Reference to the HashMap.
     pub fn as_map(&self) -> &HashMap<String, Item> {
         &self.map
     }
 
+    /// Add a new item to this tree.
     pub fn insert(&mut self, name: String, item: Item) -> Result<(), ChaosError> {
         minus_one_encode(name.len())?;
         if &name == "." || &name == ".." {
@@ -348,14 +361,18 @@ impl EncodeDecode for Tree {
     }
 }
 
+/// A merkle chain of state changes.
 #[derive(Debug, PartialEq)]
 pub struct Commit {
+    /// Hash of top-level tree object.
     pub tree: Hash,
+
+    /// Hash of previous commit in the chain.
     pub previous: Hash,
-    //msg: String,
 }
 
 impl Commit {
+    /// Create a new commit.
     pub fn new(tree: Hash, previous: Hash) -> Self {
         Self { tree, previous }
     }
